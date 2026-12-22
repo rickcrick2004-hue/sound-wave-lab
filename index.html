@@ -1,0 +1,2876 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- iPadでの拡大縮小（ピンチズーム）を確実に許可するため、user-scalable=no や maximum-scale は設定しない -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>音の波ラボ｜中1理科 振幅と振動数シミュレーター</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tone.js (効果音・UIサウンド用) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <!-- Google Fonts: 読みやすい丸ゴシック + 数値が見やすい等幅フォント -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"M PLUS Rounded 1c"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            lab: {
+              bg: '#f1f5f9',
+              card: '#ffffff',
+              scope: '#0b1220',
+              scopeGrid: '#1e293b',
+              accent: '#2563eb',
+              amp: '#f43f5e',
+              freq: '#0ea5e9',
+              ref: '#38bdf8',
+              main: '#fbbf24',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* 基本スタイル（拡大縮小を妨げる touch-action: none は body に絶対に付けない） */
+    html, body {
+      font-family: 'M PLUS Rounded 1c', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    /* iPadで操作しやすい大きめのレンジスライダー装飾 */
+    input[type="range"].lab-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 14px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].lab-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid currentColor;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    input[type="range"].lab-slider::-webkit-slider-thumb:active {
+      transform: scale(1.15);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35);
+    }
+    input[type="range"].lab-slider::-moz-range-thumb {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid currentColor;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+    }
+
+    .slider-amp {
+      background: linear-gradient(90deg, #ffe4e6 0%, #f43f5e 100%);
+      color: #e11d48;
+    }
+    .slider-freq {
+      background: linear-gradient(90deg, #e0f2fe 0%, #0284c7 100%);
+      color: #0284c7;
+    }
+    .slider-mono {
+      background: linear-gradient(90deg, #fef3c7 0%, #d97706 100%);
+      color: #b45309;
+    }
+
+    /* オシロスコープ画面の微細なCRT風光沢 */
+    .scope-frame {
+      background: radial-gradient(circle at 50% 30%, #131f36 0%, #090f1d 100%);
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.65), 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+
+    /* 鍵盤の押し込み演出 */
+    .piano-key {
+      transition: transform 0.08s ease, background-color 0.08s ease;
+      user-select: none;
+    }
+    .piano-key:active, .piano-key.active-key {
+      transform: translateY(2px);
+      background-color: #bae6fd !important;
+      border-color: #0284c7 !important;
+    }
+
+    /* 暗記カード（フリップ表現） */
+    .flashcard {
+      perspective: 1000px;
+      cursor: pointer;
+    }
+    .flashcard-inner {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+      position: relative;
+    }
+    .flashcard.flipped .flashcard-inner {
+      transform: rotateY(180deg);
+    }
+    .flashcard-front, .flashcard-back {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .flashcard-back {
+      transform: rotateY(180deg);
+    }
+
+    /* トースト通知のアニメーション */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translate(-50%, 16px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: slideUpFade 0.25s ease-out forwards;
+    }
+
+    /* 再生中パルス */
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+      70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+    .playing-pulse {
+      animation: pulseRing 1.4s infinite;
+    }
+
+    /* スクロールバー控えめ化 */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-100 text-slate-800">
+
+  <!-- ==================== ヘッダーナビゲーション（iPad横画面でコンパクトかつ押しやすく） ==================== -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-[1400px] mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+      <!-- ロゴ＆タイトル -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-md shrink-0">
+          <!-- 音波SVGアイコン -->
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h2l2-7 4 14 4-10 3 6 2-3h3"/>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">音の波ラボ</h1>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">中1理科</span>
+          </div>
+          <p class="text-[11px] text-slate-500 hidden sm:block">振幅（大きさ）と振動数（高さ）を体感しよう</p>
+        </div>
+      </div>
+
+      <!-- モード切替タブ（iPad横画面で横並び・タップ領域広め） -->
+      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl overflow-x-auto max-w-full" aria-label="学習モード切替">
+        <button data-tab="lab" class="tab-btn active flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap bg-white text-blue-700 shadow-sm">
+          <span>🔬</span><span>波形ラボ</span>
+        </button>
+        <button data-tab="monochord" class="tab-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60">
+          <span>🎸</span><span>モノコード</span>
+        </button>
+        <button data-tab="mic" class="tab-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60">
+          <span>🎤</span><span>リアル測定</span>
+        </button>
+        <button data-tab="quiz" class="tab-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60">
+          <span>🎯</span><span>ミッション</span>
+        </button>
+        <button data-tab="notes" class="tab-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60">
+          <span>📖</span><span>まとめ</span>
+        </button>
+      </nav>
+
+      <!-- 教室向け安全機能：全音停止ボタン＆マスター音量 -->
+      <div class="flex items-center gap-2">
+        <div class="hidden xl:flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200" title="全体の音量上限を調整します">
+          <span class="text-xs font-bold text-slate-500">上限</span>
+          <input id="master-volume-slider" type="range" min="10" max="100" value="55" class="w-16 accent-blue-600 cursor-pointer">
+        </div>
+        <button id="panic-mute-btn" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 active:scale-95 transition-all" title="鳴っている音をすべて止めます">
+          <span id="panic-mute-icon">🔇</span>
+          <span class="hidden sm:inline">全音ストップ</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== メインコンテンツエリア ==================== -->
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-3 sm:px-4 py-3 sm:py-4">
+
+    <!-- ===================================================================== -->
+    <!-- タブ 1：🔬 波形ラボ（オシロスコープ＆物理連動シミュレーター）          -->
+    <!-- ===================================================================== -->
+    <section id="panel-lab" class="tab-panel">
+      <!-- iPad横画面 (md以上) で左右2カラム：左60% 視覚エリア、右40% コントロール -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左カラム：オシロスコープ＋連動物理モデル（7/12） -->
+        <div class="lg:col-span-7 flex flex-col gap-3">
+
+          <!-- オシロスコープカード -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3">
+            <!-- オシロスコープ上部ツールバー -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 text-sm font-extrabold text-slate-800">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+                  オシロスコープ波形
+                </span>
+                <span id="lab-timebase-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+                  横軸: 1マス=1ms（全体 0.01秒）
+                </span>
+              </div>
+
+              <!-- ガイド＆比較トグルボタン群 -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-guide-amp" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-rose-50 text-rose-700 border-rose-300 shadow-sm">
+                  📏 振幅ガイド
+                </button>
+                <button id="btn-guide-freq" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-sky-50 text-sky-700 border-sky-300 shadow-sm">
+                  ⏱️ 波の数ガイド
+                </button>
+                <button id="btn-hold-ref" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-700 border-slate-300 hover:bg-cyan-50 hover:border-cyan-300">
+                  📌 基準波(A)を固定
+                </button>
+                <button id="btn-lab-freeze" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-700 border-slate-300 hover:bg-amber-50">
+                  ⏸️ 動きを止める
+                </button>
+              </div>
+            </div>
+
+            <!-- オシロスコープ Canvas コンテナ -->
+            <div class="relative w-full aspect-[16/9] sm:aspect-[16/8.6] rounded-xl overflow-hidden scope-frame border-2 border-slate-800">
+              <canvas id="lab-scope-canvas" class="w-full h-full block"></canvas>
+
+              <!-- 基準波比較中の凡例バッジ -->
+              <div id="lab-ref-legend" class="hidden absolute top-2.5 left-3 flex flex-wrap items-center gap-2 bg-slate-900/85 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] font-bold text-white pointer-events-none">
+                <span class="flex items-center gap-1 text-cyan-300">
+                  <span class="inline-block w-4 border-t-2 border-dashed border-cyan-300"></span>
+                  基準(A): <span id="ref-info-text" class="font-mono">--</span>
+                </span>
+                <span class="text-slate-500">|</span>
+                <span class="flex items-center gap-1 text-amber-300">
+                  <span class="inline-block w-4 border-t-2 border-amber-300"></span>
+                  いまの音(B)
+                </span>
+              </div>
+
+              <!-- タイムベース切替（右下フローティング） -->
+              <div class="absolute bottom-2 right-2.5 flex items-center gap-1 bg-slate-900/80 backdrop-blur rounded-lg p-1 border border-slate-700">
+                <button data-tb="10" class="tb-btn px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-600 text-white">0.01秒</button>
+                <button data-tb="20" class="tb-btn px-2 py-0.5 rounded text-[11px] font-mono font-bold text-slate-300 hover:text-white">0.02秒</button>
+              </div>
+            </div>
+
+            <!-- 数値メトリクス表示バー（振幅・振動数・画面内の波の数） -->
+            <div class="grid grid-cols-3 gap-2 mt-2.5">
+              <div class="rounded-xl bg-rose-50/80 border border-rose-200 px-3 py-2 flex flex-col">
+                <span class="text-[11px] font-bold text-rose-600">振幅（音の大きさ）</span>
+                <div class="flex items-baseline gap-1.5 mt-0.5">
+                  <span id="metric-amp-grid" class="text-lg sm:text-xl font-mono font-extrabold text-rose-700">2.0</span>
+                  <span class="text-xs font-bold text-rose-600">マス</span>
+                  <span id="metric-amp-label" class="ml-auto text-[11px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">ふつう</span>
+                </div>
+              </div>
+              <div class="rounded-xl bg-sky-50/80 border border-sky-200 px-3 py-2 flex flex-col">
+                <span class="text-[11px] font-bold text-sky-600">振動数（音の高さ）</span>
+                <div class="flex items-baseline gap-1.5 mt-0.5">
+                  <span id="metric-freq-hz" class="text-lg sm:text-xl font-mono font-extrabold text-sky-700">400</span>
+                  <span class="text-xs font-bold text-sky-600">Hz</span>
+                  <span id="metric-note-name" class="ml-auto text-[11px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700">ソ# 付近</span>
+                </div>
+              </div>
+              <div class="rounded-xl bg-indigo-50/80 border border-indigo-200 px-3 py-2 flex flex-col">
+                <span class="text-[11px] font-bold text-indigo-600">画面内の波の数</span>
+                <div class="flex items-baseline gap-1.5 mt-0.5">
+                  <span id="metric-wave-count" class="text-lg sm:text-xl font-mono font-extrabold text-indigo-700">4.0</span>
+                  <span class="text-xs font-bold text-indigo-600">個</span>
+                  <span id="metric-calc-hint" class="ml-auto text-[10px] font-mono font-bold text-indigo-500 hidden sm:inline">×100=400Hz</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 下部カード：空気の振動（疎密波）＆音叉の連動ビジュアライザー -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-slate-800">💨 音源と空気のゆれ（スロー観察）</span>
+              </div>
+              <div class="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl">
+                <button data-phys="air" class="phys-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-sm">空気の粒（疎密）</button>
+                <button data-phys="fork" class="phys-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900">音叉の振動</button>
+              </div>
+            </div>
+            <div class="w-full h-32 sm:h-36 rounded-xl overflow-hidden bg-slate-900 border border-slate-700 relative">
+              <canvas id="lab-phys-canvas" class="w-full h-full block"></canvas>
+              <div id="phys-caption" class="absolute bottom-1.5 left-2.5 right-2.5 text-[11px] font-medium text-slate-200 bg-slate-900/75 px-2 py-0.5 rounded pointer-events-none flex justify-between items-center">
+                <span>赤い粒に注目！空気の粒はその場で左右にゆれ、波だけが右へ伝わります。</span>
+                <span class="hidden sm:inline text-amber-300 font-bold">疎＝すきま広い / 密＝ぎっしり</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右カラム：直感コントロールパネル（5/12） -->
+        <div class="lg:col-span-5 flex flex-col gap-3">
+
+          <!-- 再生＆スライダー操作カード -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 flex flex-col gap-3.5">
+
+            <!-- 音を鳴らすメインボタン行 -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button id="btn-lab-play" class="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-sm sm:text-base bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all">
+                <span id="lab-play-icon" class="text-lg">🔊</span>
+                <span id="lab-play-text">音を鳴らす</span>
+              </button>
+              <button id="btn-lab-ping" class="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-sm sm:text-base bg-amber-50 text-amber-800 border-2 border-amber-300 hover:bg-amber-100 active:scale-[0.98] transition-all">
+                <span class="text-lg">🔔</span>
+                <span>ポーンと鳴らす</span>
+              </button>
+            </div>
+
+            <!-- 振幅（音の大きさ）スライダー -->
+            <div class="p-3 rounded-2xl bg-rose-50/70 border border-rose-200">
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="slider-lab-amp" class="flex items-center gap-1.5 text-sm font-extrabold text-rose-800">
+                  <span class="w-6 h-6 rounded-lg bg-rose-500 text-white flex items-center justify-center text-xs">↕</span>
+                  振幅（音の大きさ）
+                </label>
+                <span id="label-lab-amp-val" class="font-mono font-extrabold text-sm text-rose-700 bg-white px-2.5 py-0.5 rounded-lg border border-rose-200">2.0 マス</span>
+              </div>
+              <input id="slider-lab-amp" type="range" min="0.5" max="4.0" step="0.1" value="2.0" class="lab-slider slider-amp">
+              <div class="flex justify-between text-[11px] font-bold text-rose-600/80 mt-1 px-0.5">
+                <span>小さい音 (0.5)</span>
+                <span>ふつう (2.0)</span>
+                <span>大きい音 (4.0)</span>
+              </div>
+            </div>
+
+            <!-- 振動数（音の高さ）スライダー -->
+            <div class="p-3 rounded-2xl bg-sky-50/70 border border-sky-200">
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="slider-lab-freq" class="flex items-center gap-1.5 text-sm font-extrabold text-sky-800">
+                  <span class="w-6 h-6 rounded-lg bg-sky-500 text-white flex items-center justify-center text-xs">〰</span>
+                  振動数（音の高さ）
+                </label>
+                <span id="label-lab-freq-val" class="font-mono font-extrabold text-sm text-sky-700 bg-white px-2.5 py-0.5 rounded-lg border border-sky-200">400 Hz</span>
+              </div>
+              <input id="slider-lab-freq" type="range" min="100" max="880" step="10" value="400" class="lab-slider slider-freq">
+              <div class="flex justify-between text-[11px] font-bold text-sky-600/80 mt-1 px-0.5">
+                <span>低い音 (100Hz)</span>
+                <span>440Hz (ラ)</span>
+                <span>高い音 (880Hz)</span>
+              </div>
+            </div>
+
+            <!-- ワンタップ比較プリセット（教科書実験を瞬時に再現） -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-extrabold text-slate-600">🧪 ワンタップ実験プリセット</span>
+                <span class="text-[11px] text-slate-400">基準(A)を固定してから押すと比較しやすいよ</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <button data-preset="base" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 transition active:scale-95">
+                  ⭐ 基本の音<br><span class="text-[10px] font-mono text-slate-500">2.0マス / 400Hz</span>
+                </button>
+                <button data-preset="loud" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition active:scale-95">
+                  📢 大きい音<br><span class="text-[10px] font-mono text-rose-600">振幅2倍 (4.0)</span>
+                </button>
+                <button data-preset="quiet" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition active:scale-95">
+                  🤫 小さい音<br><span class="text-[10px] font-mono text-rose-600">振幅半分 (1.0)</span>
+                </button>
+                <button data-preset="high" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition active:scale-95">
+                  🐦 高い音<br><span class="text-[10px] font-mono text-sky-600">振動数2倍 (800Hz)</span>
+                </button>
+                <button data-preset="low" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition active:scale-95">
+                  🐻 低い音<br><span class="text-[10px] font-mono text-sky-600">振動数半分 (200Hz)</span>
+                </button>
+                <button data-preset="a440" class="preset-btn py-2 px-2 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition active:scale-95">
+                  🎵 基準のラ<br><span class="text-[10px] font-mono text-emerald-600">音叉 440Hz</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 音階ミニ鍵盤（ドレミで振動数を体感） -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-extrabold text-slate-600">🎹 ドレミで振動数を体験（1オクターブ上で振動数2倍！）</span>
+              </div>
+              <div class="grid grid-cols-8 gap-1" id="lab-piano-keys">
+                <button data-hz="262" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">ド</span>
+                  <span class="text-[9px] font-mono text-slate-500">262</span>
+                </button>
+                <button data-hz="294" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">レ</span>
+                  <span class="text-[9px] font-mono text-slate-500">294</span>
+                </button>
+                <button data-hz="330" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">ミ</span>
+                  <span class="text-[9px] font-mono text-slate-500">330</span>
+                </button>
+                <button data-hz="349" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">ファ</span>
+                  <span class="text-[9px] font-mono text-slate-500">349</span>
+                </button>
+                <button data-hz="392" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">ソ</span>
+                  <span class="text-[9px] font-mono text-slate-500">392</span>
+                </button>
+                <button data-hz="440" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">ラ</span>
+                  <span class="text-[9px] font-mono text-slate-500">440</span>
+                </button>
+                <button data-hz="494" class="piano-key py-2.5 rounded-xl bg-white border-2 border-slate-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-slate-800">シ</span>
+                  <span class="text-[9px] font-mono text-slate-500">494</span>
+                </button>
+                <button data-hz="523" class="piano-key py-2.5 rounded-xl bg-sky-50 border-2 border-sky-300 shadow-sm flex flex-col items-center justify-center">
+                  <span class="text-xs font-extrabold text-sky-800">高いド</span>
+                  <span class="text-[9px] font-mono text-sky-600">523</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 発展：音色（波形のかたち）切替 -->
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <span class="text-xs font-extrabold text-slate-600 whitespace-nowrap">🎻 音色（波の形）</span>
+              <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl flex-1 justify-end">
+                <button data-wave="sine" class="wave-type-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-sm">音叉（正弦波）</button>
+                <button data-wave="triangle" class="wave-type-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900">笛風</button>
+                <button data-wave="sawtooth" class="wave-type-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900">バイオリン風</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- リアルタイム理科コメントカード -->
+          <div class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-3.5 shadow-sm">
+            <div class="flex items-start gap-2.5">
+              <div class="text-2xl shrink-0">💡</div>
+              <div class="text-xs sm:text-sm leading-relaxed">
+                <div class="font-extrabold text-blue-100 mb-0.5">いまの観察ポイント</div>
+                <p id="lab-dynamic-insight" class="font-medium text-white">
+                  スライダーを動かして音を聞き比べてみよう！「振幅」を変えると音の大きさ、「振動数」を変えると音の高さが変わるよ。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- タブ 2：🎸 モノコード実験室（弦の振動と音の3要素）                    -->
+    <!-- ===================================================================== -->
+    <section id="panel-monochord" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左カラム：モノコード装置ビジュアル＋連動波形（7/12） -->
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <!-- モノコード実験装置カード -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div>
+                <h2 class="text-base font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <span>🎸</span> モノコード実験装置
+                </h2>
+                <p class="text-xs text-slate-500">弦をタップするか「弦をはじく」ボタンを押すと、弦が振動して音が鳴ります</p>
+              </div>
+              <button id="btn-mono-pluck" class="px-5 py-2.5 rounded-2xl font-extrabold text-sm bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5">
+                <span>👉</span> 弦をはじく！
+              </button>
+            </div>
+
+            <!-- モノコード Canvas -->
+            <div class="w-full aspect-[16/7.2] rounded-xl overflow-hidden bg-gradient-to-b from-slate-50 to-amber-50/40 border-2 border-amber-200/80 relative cursor-pointer" id="mono-canvas-wrap">
+              <canvas id="mono-apparatus-canvas" class="w-full h-full block"></canvas>
+              <div class="absolute top-2 left-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-lg border border-amber-200 text-xs font-bold text-amber-900 pointer-events-none">
+                振動する弦の長さ：<span id="mono-badge-len" class="font-mono text-sm text-orange-600">40 cm</span>
+              </div>
+              <div class="absolute top-2 right-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 pointer-events-none">
+                計算される振動数：<span id="mono-badge-hz" class="font-mono text-sm text-sky-600">330 Hz</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- モノコード連動オシロスコープ -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-sm font-extrabold text-slate-800">📈 はじいた瞬間の波形（0.01秒間）</span>
+              <span id="mono-wave-summary" class="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">振幅: 2.0マス / 振動数: 330Hz</span>
+            </div>
+            <div class="w-full aspect-[16/5.5] rounded-xl overflow-hidden scope-frame border-2 border-slate-800">
+              <canvas id="mono-scope-canvas" class="w-full h-full block"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右カラム：実験条件パネル＆記録ノート（5/12） -->
+        <div class="lg:col-span-5 flex flex-col gap-3">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 flex flex-col gap-3">
+            <h3 class="text-sm font-extrabold text-slate-800 border-b border-slate-100 pb-2">⚙️ 変える条件をえらぼう（対照実験）</h3>
+
+            <!-- 条件1：弦の長さ -->
+            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+              <div class="flex justify-between items-center mb-1">
+                <label for="slider-mono-len" class="text-xs font-extrabold text-amber-900">① 弦の長さ（駒の位置）</label>
+                <span id="label-mono-len" class="font-mono font-bold text-xs bg-white px-2 py-0.5 rounded border border-amber-200 text-amber-800">40 cm</span>
+              </div>
+              <input id="slider-mono-len" type="range" min="20" max="60" step="5" value="40" class="lab-slider slider-mono">
+              <div class="flex justify-between text-[11px] font-bold text-amber-700/80 mt-1">
+                <span>短い (20cm)</span>
+                <span>ふつう (40cm)</span>
+                <span>長い (60cm)</span>
+              </div>
+            </div>
+
+            <!-- 条件2：弦の張り具合 -->
+            <div>
+              <span class="block text-xs font-extrabold text-slate-700 mb-1">② 弦の張り具合（引く力の強さ）</span>
+              <div class="grid grid-cols-3 gap-1.5" id="mono-tension-group">
+                <button data-val="weak" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">弱い</button>
+                <button data-val="mid" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border-2 border-blue-500 bg-blue-50 text-blue-800 shadow-sm">ふつう</button>
+                <button data-val="strong" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">強い</button>
+              </div>
+            </div>
+
+            <!-- 条件3：弦の太さ -->
+            <div>
+              <span class="block text-xs font-extrabold text-slate-700 mb-1">③ 弦の太さ</span>
+              <div class="grid grid-cols-3 gap-1.5" id="mono-thick-group">
+                <button data-val="thin" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">細い</button>
+                <button data-val="mid" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border-2 border-blue-500 bg-blue-50 text-blue-800 shadow-sm">ふつう</button>
+                <button data-val="thick" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">太い</button>
+              </div>
+            </div>
+
+            <!-- 条件4：はじく強さ -->
+            <div>
+              <span class="block text-xs font-extrabold text-slate-700 mb-1">④ 弦をはじく強さ</span>
+              <div class="grid grid-cols-3 gap-1.5" id="mono-force-group">
+                <button data-val="weak" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">弱く</button>
+                <button data-val="mid" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border-2 border-rose-500 bg-rose-50 text-rose-800 shadow-sm">ふつう</button>
+                <button data-val="strong" class="mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">強く</button>
+              </div>
+            </div>
+
+            <!-- 記録ボタン -->
+            <div class="flex gap-2 pt-1">
+              <button id="btn-mono-record" class="flex-1 py-2.5 px-3 rounded-xl font-extrabold text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm active:scale-95 transition">
+                📝 実験ノートに記録する
+              </button>
+              <button id="btn-mono-clear" class="py-2.5 px-3 rounded-xl font-bold text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                クリア
+              </button>
+            </div>
+          </div>
+
+          <!-- 実験ノートテーブル -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-xs font-extrabold text-slate-700">📋 実験のきろく（条件を変えて比べよう）</h3>
+              <span id="mono-log-count" class="text-[11px] font-mono text-slate-400">0 / 6件</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                    <th class="py-1.5 px-2 rounded-tl-lg">長さ</th>
+                    <th class="py-1.5 px-1.5">張り</th>
+                    <th class="py-1.5 px-1.5">太さ</th>
+                    <th class="py-1.5 px-1.5">強さ</th>
+                    <th class="py-1.5 px-2 text-sky-700">振動数</th>
+                    <th class="py-1.5 px-2 rounded-tr-lg text-rose-700">振幅</th>
+                  </tr>
+                </thead>
+                <tbody id="mono-log-body" class="divide-y divide-slate-100 font-medium">
+                  <tr>
+                    <td colspan="6" class="py-5 text-center text-slate-400">
+                      条件をえらんで「記録する」を押すと、ここに結果がたまります
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- タブ 3：🎤 リアル音測定（マイク・トリガーオシロスコープ）             -->
+    <!-- ===================================================================== -->
+    <section id="panel-mic" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左：リアルタイムオシロスコープ（8/12） -->
+        <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div class="flex items-center gap-2">
+              <span id="mic-status-dot" class="w-3 h-3 rounded-full bg-slate-300"></span>
+              <h2 class="text-base font-extrabold text-slate-800">リアルタイム・マイクオシロスコープ</h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btn-mic-toggle" class="px-4 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-blue-600 hover:bg-blue-700 text-white shadow-sm active:scale-95 transition">
+                🎤 マイク測定をスタート
+              </button>
+              <button id="btn-mic-freeze" disabled class="px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm bg-amber-100 text-amber-800 border border-amber-300 disabled:opacity-40 transition">
+                📸 波形をピタッと止める
+              </button>
+            </div>
+          </div>
+
+          <div class="w-full aspect-[16/8.5] rounded-xl overflow-hidden scope-frame border-2 border-slate-800 relative">
+            <canvas id="mic-scope-canvas" class="w-full h-full block"></canvas>
+            <!-- 待機オーバーレイ -->
+            <div id="mic-idle-overlay" class="absolute inset-0 bg-slate-900/70 backdrop-blur-[2px] flex flex-col items-center justify-center text-center p-4">
+              <div class="text-4xl mb-2">🎙️</div>
+              <p class="text-white font-extrabold text-base mb-1">自分の声や楽器の「波」を見てみよう！</p>
+              <p class="text-slate-300 text-xs max-w-md mb-4">
+                「マイク測定をスタート」を押して「あー」と声を出してみよう。<br>
+                大きい声・小さい声、高い声・低い声で波の形がリアルタイムに変わるよ！
+              </p>
+              <div class="flex flex-wrap justify-center gap-2">
+                <button id="btn-mic-start-overlay" class="px-5 py-2.5 rounded-xl font-extrabold text-sm bg-blue-500 hover:bg-blue-400 text-white shadow-lg transition">
+                  🎤 マイクをオンにする
+                </button>
+                <button id="btn-mic-sim-demo" class="px-4 py-2.5 rounded-xl font-bold text-sm bg-slate-700 hover:bg-slate-600 text-slate-100 border border-slate-500 transition">
+                  🧪 マイクなしでデモ体験
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 測定メーター -->
+          <div class="grid grid-cols-3 gap-2.5 mt-3">
+            <div class="rounded-xl bg-sky-50 border border-sky-200 p-2.5">
+              <div class="text-[11px] font-bold text-sky-700">測定した振動数（高さ）</div>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="mic-hz-val" class="text-xl sm:text-2xl font-mono font-extrabold text-sky-800">---</span>
+                <span class="text-xs font-bold text-sky-600">Hz</span>
+              </div>
+            </div>
+            <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-2.5">
+              <div class="text-[11px] font-bold text-indigo-700">一番近い音階</div>
+              <div class="mt-0.5">
+                <span id="mic-note-val" class="text-xl sm:text-2xl font-extrabold text-indigo-800">---</span>
+              </div>
+            </div>
+            <div class="rounded-xl bg-rose-50 border border-rose-200 p-2.5">
+              <div class="text-[11px] font-bold text-rose-700">振幅レベル（大きさ）</div>
+              <div class="mt-1.5 w-full h-3.5 bg-rose-100 rounded-full overflow-hidden border border-rose-200">
+                <div id="mic-amp-bar" class="h-full bg-gradient-to-r from-rose-400 to-rose-600 transition-all duration-75" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：測定チャレンジ＆感度調整（4/12） -->
+        <div class="lg:col-span-4 flex flex-col gap-3">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <h3 class="text-sm font-extrabold text-slate-800 mb-2">🎛️ 表示の調整</h3>
+            <div class="space-y-3">
+              <div>
+                <div class="flex justify-between text-xs font-bold text-slate-600 mb-1">
+                  <span>マイク感度（縦の拡大）</span>
+                  <span id="mic-gain-label" class="font-mono text-blue-700">2.0x</span>
+                </div>
+                <input id="slider-mic-gain" type="range" min="0.5" max="5.0" step="0.5" value="2.0" class="w-full accent-blue-600 cursor-pointer">
+              </div>
+              <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <input id="chk-mic-trigger" type="checkbox" checked class="w-4 h-4 accent-blue-600 rounded">
+                <span>オートトリガー（波形を中央で安定させる）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <h3 class="text-sm font-extrabold text-slate-800 mb-2">🗣️ 教室でやってみよう！</h3>
+            <ul class="space-y-2 text-xs text-slate-700">
+              <li class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200">
+                <span class="font-extrabold text-rose-700">① 声の大きさを変える</span><br>
+                同じ高さで「あー」を小さく→大きく言ってみよう。波の上下の幅（振幅）だけが大きくなるかな？
+              </li>
+              <li class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                <span class="font-extrabold text-sky-700">② 声の高さを変える</span><br>
+                低い声「おー」と高い声「いー」を比べよう。高い声ほど波がギッシリ細かくなるよ！
+              </li>
+              <li class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                <span class="font-extrabold text-amber-800">③ 楽器と声の波形のちがい</span><br>
+                リコーダーや音叉はなめらかな波、人の声は少し複雑な形（音色）になるのを「📸 止める」で観察しよう！
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- タブ 4：🎯 ミッション＆クイズ（読み取り＋実践音づくり）                -->
+    <!-- ===================================================================== -->
+    <section id="panel-quiz" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左：問題ビジュアルエリア（7/12） -->
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span id="quiz-type-badge" class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-indigo-100 text-indigo-700">波形読み取りクイズ</span>
+              <span id="quiz-progress-text" class="text-xs font-mono font-bold text-slate-500">第 1 問 / 全 8 問</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                🏆 スコア: <span id="quiz-score-val" class="font-mono font-extrabold">0</span> 点
+              </span>
+              <button id="btn-quiz-reset" class="text-xs font-bold text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg bg-slate-100">
+                最初から
+              </button>
+            </div>
+          </div>
+
+          <!-- 問題文 -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 mb-3">
+            <p id="quiz-question-text" class="text-sm sm:text-base font-extrabold text-slate-800 leading-relaxed">
+              読み込み中...
+            </p>
+          </div>
+
+          <!-- クイズ用オシロスコープ Canvas -->
+          <div class="w-full aspect-[16/8.6] rounded-xl overflow-hidden scope-frame border-2 border-slate-800 relative">
+            <canvas id="quiz-scope-canvas" class="w-full h-full block"></canvas>
+            <div id="quiz-canvas-legend" class="absolute top-2 left-3 flex flex-wrap gap-2 bg-slate-900/85 px-2.5 py-1 rounded-lg border border-slate-700 text-[11px] font-bold text-white">
+              <span class="text-cyan-300">--- 波A（基準）</span>
+              <span class="text-amber-300">─── 波B（くらべる音）</span>
+            </div>
+            <div class="absolute bottom-2 right-3 bg-slate-900/80 px-2 py-0.5 rounded text-[11px] font-mono text-slate-300 border border-slate-700">
+              横軸全体 = 0.01秒（1マス = 0.001秒）
+            </div>
+          </div>
+
+          <!-- クイズの音を聞いて確認するボタン -->
+          <div class="flex flex-wrap items-center gap-2 mt-3">
+            <button id="btn-quiz-hear-a" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-cyan-50 text-cyan-800 border border-cyan-300 hover:bg-cyan-100 transition">
+              🔊 波Aの音を聞く
+            </button>
+            <button id="btn-quiz-hear-b" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 transition">
+              🔊 波Bの音を聞く
+            </button>
+            <span class="text-[11px] text-slate-400 ml-auto">※テスト本番を想定して、まず目だけで考えるのもおすすめ！</span>
+          </div>
+        </div>
+
+        <!-- 右：解答コントロール＆解説エリア（5/12） -->
+        <div class="lg:col-span-5 flex flex-col gap-3">
+          <!-- 4択問題パネル -->
+          <div id="quiz-choice-box" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <h3 class="text-sm font-extrabold text-slate-700 mb-3">👇 正しい答えをえらぼう</h3>
+            <div id="quiz-choices-list" class="flex flex-col gap-2.5">
+              <!-- JSで生成 -->
+            </div>
+          </div>
+
+          <!-- 実践ミッション（スライダーで波形作成）パネル -->
+          <div id="quiz-build-box" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col gap-3">
+            <h3 class="text-sm font-extrabold text-slate-700">🎛️ スライダーを動かして「波B」を作ろう！</h3>
+            <div class="p-3 rounded-xl bg-rose-50/70 border border-rose-200">
+              <div class="flex justify-between text-xs font-extrabold text-rose-800 mb-1">
+                <span>振幅（大きさ）</span>
+                <span id="quiz-build-amp-label" class="font-mono">2.0 マス</span>
+              </div>
+              <input id="quiz-build-amp" type="range" min="1.0" max="4.0" step="0.5" value="2.0" class="lab-slider slider-amp">
+            </div>
+            <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200">
+              <div class="flex justify-between text-xs font-extrabold text-sky-800 mb-1">
+                <span>振動数（高さ）</span>
+                <span id="quiz-build-freq-label" class="font-mono">400 Hz</span>
+              </div>
+              <input id="quiz-build-freq" type="range" min="100" max="800" step="100" value="400" class="lab-slider slider-freq">
+            </div>
+            <button id="btn-quiz-submit-build" class="w-full py-3 rounded-xl font-extrabold text-sm bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md hover:brightness-105 active:scale-95 transition">
+              ✅ この波形で判定する！
+            </button>
+          </div>
+
+          <!-- 判定結果＆くわしい解説ボックス -->
+          <div id="quiz-feedback-box" class="hidden rounded-2xl p-4 border-2 shadow-sm">
+            <div class="flex items-center gap-2 mb-1.5">
+              <span id="quiz-fb-icon" class="text-2xl">🎉</span>
+              <h4 id="quiz-fb-title" class="text-base font-extrabold">大正解！</h4>
+            </div>
+            <p id="quiz-fb-desc" class="text-xs sm:text-sm leading-relaxed mb-3 font-medium"></p>
+            <button id="btn-quiz-next" class="w-full py-2.5 rounded-xl font-extrabold text-sm bg-slate-900 hover:bg-slate-800 text-white transition">
+              次の問題へすすむ →
+            </button>
+          </div>
+
+          <!-- ミッション一覧ジャンプ -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5">
+            <div class="text-xs font-extrabold text-slate-600 mb-2">📌 問題マップ（好きな問題にも移動できるよ）</div>
+            <div id="quiz-map-dots" class="grid grid-cols-8 gap-1.5">
+              <!-- JSで生成 -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- タブ 5：📖 まとめノート（テスト対策・図解・暗記カード）               -->
+    <!-- ===================================================================== -->
+    <section id="panel-notes" class="tab-panel hidden">
+      <div class="space-y-4">
+        <!-- 上段：2大重要ポイント比較カード -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- 振幅カード -->
+          <div class="bg-white rounded-2xl shadow-sm border-2 border-rose-200 p-4">
+            <div class="flex items-center gap-2 mb-2">
+              <span class="px-2.5 py-1 rounded-xl bg-rose-500 text-white text-xs font-extrabold">ポイント①</span>
+              <h2 class="text-lg font-extrabold text-rose-800">音の大きさ ＝ 振幅（しんぷく）</h2>
+            </div>
+            <p class="text-sm text-slate-700 leading-relaxed mb-3">
+              振動する幅の大きさのこと。<strong>振幅が大きいほど、大きな音</strong>になります。<br>
+              オシロスコープでは、波の<strong>「たての高さ」</strong>でわかります。
+            </p>
+            <!-- SVG図解：振幅の正しい測り方（ひっかけ注意！） -->
+            <div class="bg-slate-900 rounded-xl p-3 mb-2">
+              <svg viewBox="0 0 360 110" class="w-full h-28">
+                <!-- 中心線 -->
+                <line x1="15" y1="55" x2="345" y2="55" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 4"/>
+                <text x="18" y="49" fill="#94a3b8" font-size="10" font-weight="bold">中心線 (0)</text>
+                <!-- サイン波 -->
+                <path d="M 30 55 Q 75 -15, 120 55 T 210 55 T 300 55" fill="none" stroke="#fbbf24" stroke-width="3"/>
+                <!-- 正しい振幅（中心→山） -->
+                <line x1="75" y1="55" x2="75" y2="20" stroke="#f43f5e" stroke-width="3"/>
+                <polygon points="75,18 70,26 80,26" fill="#f43f5e"/>
+                <polygon points="75,55 70,47 80,47" fill="#f43f5e"/>
+                <text x="84" y="38" fill="#fda4af" font-size="11" font-weight="bold">◎ これが振幅！</text>
+                <!-- 間違い例（山→谷） -->
+                <line x1="255" y1="20" x2="255" y2="90" stroke="#94a3b8" stroke-width="2" stroke-dasharray="3 2"/>
+                <text x="262" y="84" fill="#cbd5e1" font-size="10">✕ 山〜谷は</text>
+                <text x="262" y="96" fill="#cbd5e1" font-size="10">振幅の2倍！</text>
+              </svg>
+            </div>
+            <div class="text-xs font-bold text-rose-700 bg-rose-50 px-3 py-2 rounded-xl">
+              ⚠️ テストひっかけ注意！振幅は「中心から山（または谷）まで」。山から谷までの長さではないよ！
+            </div>
+          </div>
+
+          <!-- 振動数カード -->
+          <div class="bg-white rounded-2xl shadow-sm border-2 border-sky-200 p-4">
+            <div class="flex items-center gap-2 mb-2">
+              <span class="px-2.5 py-1 rounded-xl bg-sky-500 text-white text-xs font-extrabold">ポイント②</span>
+              <h2 class="text-lg font-extrabold text-sky-800">音の高さ ＝ 振動数（しんどうすう）</h2>
+            </div>
+            <p class="text-sm text-slate-700 leading-relaxed mb-3">
+              <strong>1秒間に振動する回数</strong>のこと。単位は <strong>Hz（ヘルツ）</strong> を使います。<br>
+              <strong>振動数が多いほど高い音</strong>になり、画面内の<strong>波の数が増えます</strong>。
+            </p>
+            <!-- SVG図解：1回の振動と振動数 -->
+            <div class="bg-slate-900 rounded-xl p-3 mb-2">
+              <svg viewBox="0 0 360 110" class="w-full h-28">
+                <line x1="15" y1="55" x2="345" y2="55" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 4"/>
+                <!-- 低い音（波2個） -->
+                <path d="M 20 55 Q 60 10, 100 55 T 180 55 T 260 55 T 340 55" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="5 3"/>
+                <!-- 高い音（波4個） -->
+                <path d="M 20 55 Q 40 10, 60 55 T 100 55 T 140 55 T 180 55 T 220 55 T 260 55 T 300 55 T 340 55" fill="none" stroke="#fbbf24" stroke-width="2.5"/>
+                <!-- 1波長の印 -->
+                <path d="M 20 96 L 20 102 L 100 102 L 100 96" fill="none" stroke="#fbbf24" stroke-width="2"/>
+                <text x="30" y="93" fill="#fde68a" font-size="10" font-weight="bold">1回の振動</text>
+                <text x="195" y="18" fill="#7dd3fc" font-size="10" font-weight="bold">--- 波が少ない＝低い音</text>
+                <text x="195" y="32" fill="#fde68a" font-size="10" font-weight="bold">─── 波が多い＝高い音</text>
+              </svg>
+            </div>
+            <div class="text-xs font-bold text-sky-700 bg-sky-50 px-3 py-2 rounded-xl">
+              🧮 計算のコツ：0.01秒間の波の数を <strong>100倍</strong> すると1秒間の振動数（Hz）が求まるよ！
+            </div>
+          </div>
+        </div>
+
+        <!-- 中段：モノコードまとめ表＆音の伝わり方 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <h3 class="text-base font-extrabold text-slate-800 mb-2.5">🎸 モノコードで音を変えるルール</h3>
+            <table class="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr class="bg-amber-50 text-amber-900 border-b border-amber-200">
+                  <th class="py-2 px-3 text-left rounded-tl-xl">ねらい</th>
+                  <th class="py-2 px-3 text-left rounded-tr-xl">どうすればいい？</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr>
+                  <td class="py-2.5 px-3 font-extrabold text-sky-700 whitespace-nowrap">音を 高く する<br><span class="text-[11px] font-normal text-slate-500">（振動数をふやす）</span></td>
+                  <td class="py-2.5 px-3 font-bold text-slate-700">
+                    ① 弦を <span class="text-sky-600 underline decoration-2">短く</span> する<br>
+                    ② 弦を <span class="text-sky-600 underline decoration-2">強く張る</span><br>
+                    ③ <span class="text-sky-600 underline decoration-2">細い</span> 弦を使う
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 px-3 font-extrabold text-rose-700 whitespace-nowrap">音を 大きく する<br><span class="text-[11px] font-normal text-slate-500">（振幅を大きく）</span></td>
+                  <td class="py-2.5 px-3 font-bold text-slate-700">
+                    弦を <span class="text-rose-600 underline decoration-2">強くはじく</span><br>
+                    <span class="text-xs font-normal text-slate-500">※音の高さ（振動数）は変わらない！</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <h3 class="text-base font-extrabold text-slate-800 mb-2.5">📢 音の正体と伝わり方</h3>
+            <ul class="space-y-2 text-xs sm:text-sm text-slate-700">
+              <li class="flex gap-2 items-start">
+                <span class="font-extrabold text-blue-600">●</span>
+                <span>音は<strong>物体の振動</strong>によって発生し、まわりの<strong>空気（気体）・水（液体）・金属（固体）</strong>などを伝わって耳に届く。</span>
+              </li>
+              <li class="flex gap-2 items-start">
+                <span class="font-extrabold text-blue-600">●</span>
+                <span>伝える物質がない<strong>真空（宇宙空間など）では音は伝わらない</strong>。</span>
+              </li>
+              <li class="flex gap-2 items-start">
+                <span class="font-extrabold text-blue-600">●</span>
+                <span>空気中での音の速さはおよそ <strong>秒速 340 m</strong>（気温15℃）。光よりずっと遅いので、雷は光ってから遅れて音が聞こえる。</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 下段：タップしてめくる暗記フラッシュカード -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-extrabold text-slate-800">🃏 タップして確認！テスト直前 暗記カード</h3>
+            <span class="text-xs text-slate-500">カードをタップすると答えがめくれるよ</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" id="flashcards-grid">
+            <!-- JSで生成 -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- トーストメッセージ（alert() の代替） -->
+  <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col gap-2 items-center"></div>
+
+  <!-- ==================== メインJavaScript ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+       * 1. 共通ユーティリティ & 通知システム（alert禁止）
+       * ========================================================================= */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-600 text-white border-emerald-400',
+          warn: 'bg-amber-600 text-white border-amber-400',
+          error: 'bg-rose-600 text-white border-rose-400'
+        };
+        const el = document.createElement('div');
+        el.className = `toast-anim px-4 py-2.5 rounded-2xl shadow-xl border text-xs sm:text-sm font-bold ${colors[type] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2600);
+      }
+
+      // 周波数(Hz)から一番近い音階名（日本語）を返す
+      const NOTE_NAMES_JP = ['ド', 'ド#', 'レ', 'レ#', 'ミ', 'ファ', 'ファ#', 'ソ', 'ソ#', 'ラ', 'ラ#', 'シ'];
+      function hzToJapaneseNote(hz) {
+        if (!hz || hz < 50 || hz > 4000) return '---';
+        const midi = Math.round(12 * Math.log2(hz / 440) + 69);
+        const name = NOTE_NAMES_JP[((midi % 12) + 12) % 12];
+        const octave = Math.floor(midi / 12) - 1;
+        // 中央C(C4=261.6Hz)を基準に分りやすく表示
+        const octLabel = octave <= 3 ? '低い ' : (octave >= 5 ? '高い ' : '');
+        return `${octLabel}${name}`;
+      }
+
+      // Retina対応キャンバスリサイズヘルパー
+      function syncCanvasResolution(canvas) {
+        if (!canvas) return { w: 0, h: 0, dpr: 1 };
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return { w: 0, h: 0, dpr: 1 };
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        return { w: rect.width, h: rect.height, dpr };
+      }
+
+      /* =========================================================================
+       * 2. サウンドエンジン（Web Audio API + Tone.js効果音）
+       * ========================================================================= */
+      const SoundEngine = {
+        ctx: null,
+        masterGain: null,
+        masterVolume: 0.55, // 教室で爆音にならない安全初期値
+        labOsc: null,
+        labGain: null,
+        isLabPlaying: false,
+        toneSynth: null,
+
+        async ensureStarted() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              this.ctx = new AudioCtx();
+              this.masterGain = this.ctx.createGain();
+              this.masterGain.gain.value = this.masterVolume * 0.45;
+              this.masterGain.connect(this.ctx.destination);
+            }
+            if (this.ctx.state === 'suspended') {
+              await this.ctx.resume();
+            }
+            // Tone.jsも効果音用に起動（失敗しても本体は止めない）
+            if (window.Tone && Tone.context.state !== 'running') {
+              await Tone.start().catch(() => {});
+            }
+          } catch (err) {
+            console.warn('Audio init warning:', err);
+          }
+        },
+
+        setMasterVolume(val0to1) {
+          this.masterVolume = Math.max(0.05, Math.min(1, val0to1));
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(this.masterVolume * 0.45, this.ctx.currentTime, 0.03);
+          }
+        },
+
+        // 波形ラボ：連続音スタート／更新
+        async startLabTone(freq, ampGrid, waveType) {
+          await this.ensureStarted();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+
+          // 振幅 0.5〜4.0マス を聴感上自然なゲインへマッピング（振幅が大きいほど明確に大きく聞こえる）
+          const normalizedGain = Math.pow(ampGrid / 4.0, 1.35) * 0.85;
+
+          if (!this.labOsc) {
+            this.labOsc = this.ctx.createOscillator();
+            this.labGain = this.ctx.createGain();
+            this.labOsc.type = waveType;
+            this.labOsc.frequency.setValueAtTime(freq, now);
+            this.labGain.gain.setValueAtTime(0.0001, now);
+            this.labGain.gain.linearRampToValueAtTime(normalizedGain, now + 0.04);
+            this.labOsc.connect(this.labGain);
+            this.labGain.connect(this.masterGain);
+            this.labOsc.start(now);
+          } else {
+            this.labOsc.type = waveType;
+            this.labOsc.frequency.setTargetAtTime(freq, now, 0.02);
+            this.labGain.gain.setTargetAtTime(normalizedGain, now, 0.02);
+          }
+          this.isLabPlaying = true;
+        },
+
+        updateLabTone(freq, ampGrid, waveType) {
+          if (!this.isLabPlaying || !this.labOsc || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const normalizedGain = Math.pow(ampGrid / 4.0, 1.35) * 0.85;
+          if (this.labOsc.type !== waveType) {
+            this.labOsc.type = waveType;
+          }
+          this.labOsc.frequency.setTargetAtTime(freq, now, 0.015);
+          this.labGain.gain.setTargetAtTime(normalizedGain, now, 0.015);
+        },
+
+        stopLabTone() {
+          if (this.labOsc && this.labGain && this.ctx) {
+            const now = this.ctx.currentTime;
+            try {
+              this.labGain.gain.cancelScheduledValues(now);
+              this.labGain.gain.setTargetAtTime(0.0001, now, 0.02);
+              const oscRef = this.labOsc;
+              setTimeout(() => {
+                try { oscRef.stop(); oscRef.disconnect(); } catch (_) {}
+              }, 80);
+            } catch (_) {}
+          }
+          this.labOsc = null;
+          this.labGain = null;
+          this.isLabPlaying = false;
+        },
+
+        // 音叉風の単発音（ポーン / 鍵盤 / クイズ視聴）
+        async playPing(freq, ampGrid = 2.0, waveType = 'sine', duration = 1.1) {
+          await this.ensureStarted();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const peak = Math.max(0.04, Math.pow(ampGrid / 4.0, 1.3) * 0.85);
+
+          osc.type = waveType;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(peak, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + duration + 0.05);
+        },
+
+        // モノコードの撥弦（弦をはじく）リアル合成音
+        async playPluck(freq, ampGrid = 2.0) {
+          await this.ensureStarted();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const duration = 1.6;
+          const peak = Math.max(0.06, Math.pow(ampGrid / 4.0, 1.25) * 0.85);
+
+          // 基音（三角波）+ 2倍音（正弦波）+ ローパスフィルタで弦の響きを再現
+          const osc1 = this.ctx.createOscillator();
+          const osc2 = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          const gain = this.ctx.createGain();
+
+          osc1.type = 'triangle';
+          osc1.frequency.setValueAtTime(freq, now);
+          osc2.type = 'sawtooth';
+          osc2.frequency.setValueAtTime(freq * 2, now);
+
+          const g2 = this.ctx.createGain();
+          g2.gain.value = 0.22;
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(Math.min(5500, freq * 8), now);
+          filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.6), now + 0.6);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(peak, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+          osc1.connect(filter);
+          osc2.connect(g2);
+          g2.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.masterGain);
+
+          osc1.start(now);
+          osc2.start(now);
+          osc1.stop(now + duration + 0.05);
+          osc2.stop(now + duration + 0.05);
+        },
+
+        // クイズ効果音（Tone.jsを使用）
+        async playQuizSfx(isCorrect) {
+          try {
+            await this.ensureStarted();
+            if (!window.Tone) return;
+            if (!this.toneSynth) {
+              this.toneSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'triangle' },
+                envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 }
+              }).toDestination();
+              this.toneSynth.volume.value = -10;
+            }
+            const now = Tone.now();
+            if (isCorrect) {
+              this.toneSynth.triggerAttackRelease('C5', '16n', now);
+              this.toneSynth.triggerAttackRelease('E5', '16n', now + 0.08);
+              this.toneSynth.triggerAttackRelease('G5', '8n', now + 0.16);
+            } else {
+              this.toneSynth.triggerAttackRelease('D3', '8n', now);
+              this.toneSynth.triggerAttackRelease('C3', '4n', now + 0.12);
+            }
+          } catch (_) {}
+        },
+
+        stopAll() {
+          this.stopLabTone();
+          updateLabPlayButtonUI();
+        }
+      };
+
+      /* =========================================================================
+       * 3. 波形サンプリング関数（オシロスコープ描画の共通数式）
+       * ========================================================================= */
+      function evalWaveSample(phaseRad, waveType) {
+        const p = ((phaseRad % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const norm = p / (Math.PI * 2); // 0..1
+        if (waveType === 'triangle') {
+          // 笛風（少し丸みのある三角波）
+          return 0.78 * Math.sin(phaseRad) + 0.22 * (4 * Math.abs(norm - 0.5) - 1);
+        } else if (waveType === 'sawtooth') {
+          // バイオリン風（倍音を含むのこぎり系・見やすく帯域制限）
+          return 0.62 * Math.sin(phaseRad)
+               + 0.25 * Math.sin(2 * phaseRad)
+               + 0.13 * Math.sin(3 * phaseRad)
+               + 0.07 * Math.sin(4 * phaseRad);
+        }
+        return Math.sin(phaseRad);
+      }
+
+      // 共通オシロスコープ方眼グリッド描画（横10マス、縦8マス＝中心から上下4マス）
+      function drawScopeGrid(ctx, w, h, timebaseMs = 10) {
+        ctx.clearRect(0, 0, w, h);
+
+        const padL = 38;
+        const padR = 14;
+        const padT = 18;
+        const padB = 24;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const centerY = padT + plotH / 2;
+        const gridYStep = plotH / 8; // 上4マス・下4マス
+        const gridXStep = plotW / 10; // 横10マス
+
+        // 補助方眼線
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.beginPath();
+        for (let i = 0; i <= 10; i++) {
+          const x = padL + i * gridXStep;
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + plotH);
+        }
+        for (let j = 0; j <= 8; j++) {
+          const y = padT + j * gridYStep;
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+        }
+        ctx.stroke();
+
+        // 中心線（変位0）
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL, centerY);
+        ctx.lineTo(padL + plotW, centerY);
+        ctx.stroke();
+
+        // 縦軸目盛り（振幅マス）
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        for (let k = -4; k <= 4; k++) {
+          if (k % 2 !== 0 && plotH < 170) continue;
+          const y = centerY - k * gridYStep;
+          const label = k > 0 ? `+${k}` : `${k}`;
+          ctx.fillText(label, padL - 6, y);
+        }
+
+        // 横軸目盛り（時間 ms）
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const msPerGrid = timebaseMs / 10;
+        for (let i = 0; i <= 10; i += 2) {
+          const x = padL + i * gridXStep;
+          const msVal = +(i * msPerGrid).toFixed(1);
+          ctx.fillText(`${msVal}ms`, x, padT + plotH + 6);
+        }
+
+        return { padL, padR, padT, padB, plotW, plotH, centerY, gridYStep, gridXStep };
+      }
+
+      /* =========================================================================
+       * 4. タブ1：🔬 波形ラボの状態とレンダリング
+       * ========================================================================= */
+      const LabState = {
+        amp: 2.0,          // 0.5 ~ 4.0 マス
+        freq: 400,         // 100 ~ 880 Hz
+        waveType: 'sine',  // 'sine' | 'triangle' | 'sawtooth'
+        timebaseMs: 10,    // 10ms (0.01秒) or 20ms (0.02秒)
+        showAmpGuide: true,
+        showFreqGuide: true,
+        isFrozen: false,
+        refWave: null,     // { amp, freq, waveType }
+        physMode: 'air',   // 'air' | 'fork'
+        animPhase: 0,
+        airParticles: []
+      };
+
+      // 空気粒子（疎密波モデル用）の初期配置を生成
+      function initAirParticles() {
+        LabState.airParticles = [];
+        const cols = 30;
+        const rows = 7;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const jitterX = (Math.sin(r * 19 + c * 7) * 0.18);
+            const jitterY = (Math.cos(r * 11 + c * 13) * 0.22);
+            LabState.airParticles.push({
+              baseX: (c + 0.5 + jitterX) / cols, // 0..1
+              baseY: (r + 0.5 + jitterY) / rows, // 0..1
+              isMarker: (r === 3 && (c === 7 || c === 15 || c === 23)) // 動きを追跡しやすい赤い粒
+            });
+          }
+        }
+      }
+      initAirParticles();
+
+      function updateLabMetricsUI(reasonText = null) {
+        const amp = LabState.amp;
+        const freq = LabState.freq;
+        const tbSec = LabState.timebaseMs / 1000;
+        const waveCount = +(freq * tbSec).toFixed(2);
+
+        document.getElementById('label-lab-amp-val').textContent = `${amp.toFixed(1)} マス`;
+        document.getElementById('label-lab-freq-val').textContent = `${freq} Hz`;
+        document.getElementById('metric-amp-grid').textContent = amp.toFixed(1);
+        document.getElementById('metric-freq-hz').textContent = freq;
+        document.getElementById('metric-note-name').textContent = `${hzToJapaneseNote(freq)} 付近`;
+        document.getElementById('metric-wave-count').textContent = waveCount.toFixed(1);
+
+        const mult = Math.round(1 / tbSec);
+        document.getElementById('metric-calc-hint').textContent = `×${mult}=${freq}Hz`;
+
+        const ampDesc = amp < 1.3 ? '小さい' : (amp > 2.8 ? '大きい' : 'ふつう');
+        document.getElementById('metric-amp-label').textContent = ampDesc;
+
+        document.getElementById('lab-timebase-badge').textContent =
+          `横軸: 1マス=${LabState.timebaseMs / 10}ms（全体 ${tbSec}秒）`;
+
+        if (reasonText) {
+          document.getElementById('lab-dynamic-insight').textContent = reasonText;
+        }
+      }
+
+      function updateLabPlayButtonUI() {
+        const btn = document.getElementById('btn-lab-play');
+        const icon = document.getElementById('lab-play-icon');
+        const text = document.getElementById('lab-play-text');
+        if (SoundEngine.isLabPlaying) {
+          btn.className = 'flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-sm sm:text-base bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-md playing-pulse active:scale-[0.98] transition-all';
+          icon.textContent = '⏹️';
+          text.textContent = '音を止める';
+        } else {
+          btn.className = 'flex items-center justify-center gap-2 py-3 px-4 rounded-2xl font-extrabold text-sm sm:text-base bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all';
+          icon.textContent = '🔊';
+          text.textContent = '音を鳴らす';
+        }
+      }
+
+      // 波形ラボ：オシロスコープ描画
+      function renderLabScope() {
+        const canvas = document.getElementById('lab-scope-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const g = drawScopeGrid(ctx, w, h, LabState.timebaseMs);
+        const tbSec = LabState.timebaseMs / 1000;
+
+        // 位相オフセット（ガイドを見やすくするため、基本は0からスタートしつつ微細アニメーションまたは静止）
+        const phaseOffset = LabState.isFrozen ? 0 : (SoundEngine.isLabPlaying ? LabState.animPhase * 1.4 : 0);
+
+        // 1) 基準波(A)の描画（固定されている場合）
+        if (LabState.refWave) {
+          const ref = LabState.refWave;
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          const steps = Math.max(240, Math.floor(g.plotW));
+          for (let i = 0; i <= steps; i++) {
+            const tNorm = i / steps;
+            const tSec = tNorm * tbSec;
+            const phase = 2 * Math.PI * ref.freq * tSec;
+            const val = evalWaveSample(phase, ref.waveType);
+            const x = g.padL + tNorm * g.plotW;
+            const y = g.centerY - val * ref.amp * g.gridYStep;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 2) 現在の波(B)の描画（発光エフェクト付き）
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = 'rgba(251, 191, 36, 0.55)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        const steps = Math.max(280, Math.floor(g.plotW * 1.2));
+        for (let i = 0; i <= steps; i++) {
+          const tNorm = i / steps;
+          const tSec = tNorm * tbSec;
+          const phase = 2 * Math.PI * LabState.freq * tSec - phaseOffset;
+          const val = evalWaveSample(phase, LabState.waveType);
+          const x = g.padL + tNorm * g.plotW;
+          const y = g.centerY - val * LabState.amp * g.gridYStep;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // 3) 振幅ガイド（中心線から最初の山の頂上までの赤い両矢印）
+        if (LabState.showAmpGuide) {
+          const periodSec = 1 / LabState.freq;
+          // 最初の山の位置（位相 π/2）
+          let peakSec = ((Math.PI / 2 + phaseOffset) % (2 * Math.PI)) / (2 * Math.PI * LabState.freq);
+          if (peakSec < 0) peakSec += periodSec;
+          if (peakSec > tbSec * 0.85) peakSec = periodSec * 0.25;
+
+          const peakX = g.padL + (peakSec / tbSec) * g.plotW;
+          const peakY = g.centerY - LabState.amp * g.gridYStep;
+
+          if (peakX >= g.padL && peakX <= g.padL + g.plotW) {
+            ctx.save();
+            // 補助水平線（頂点）
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(g.padL, peakY);
+            ctx.lineTo(peakX + 20, peakY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 垂直両矢印
+            ctx.strokeStyle = '#fb7185';
+            ctx.fillStyle = '#fb7185';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(peakX, g.centerY - 2);
+            ctx.lineTo(peakX, peakY + 2);
+            ctx.stroke();
+
+            // 矢じり上
+            ctx.beginPath();
+            ctx.moveTo(peakX, peakY);
+            ctx.lineTo(peakX - 5, peakY + 8);
+            ctx.lineTo(peakX + 5, peakY + 8);
+            ctx.closePath();
+            ctx.fill();
+
+            // 矢じり下
+            ctx.beginPath();
+            ctx.moveTo(peakX, g.centerY);
+            ctx.lineTo(peakX - 5, g.centerY - 8);
+            ctx.lineTo(peakX + 5, g.centerY - 8);
+            ctx.closePath();
+            ctx.fill();
+
+            // ラベルバッジ
+            const badgeX = Math.min(peakX + 10, g.padL + g.plotW - 92);
+            const badgeY = (g.centerY + peakY) / 2 - 11;
+            ctx.fillStyle = 'rgba(159, 18, 57, 0.92)';
+            roundRect(ctx, badgeX, badgeY, 88, 22, 6);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 11px "M PLUS Rounded 1c", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`振幅 ${LabState.amp.toFixed(1)}マス`, badgeX + 44, badgeY + 11);
+            ctx.restore();
+          }
+        }
+
+        // 4) 波の数（1回の振動・周期）ガイド
+        if (LabState.showFreqGuide) {
+          const periodSec = 1 / LabState.freq;
+          const waveWidthPx = (periodSec / tbSec) * g.plotW;
+          const fullWaves = Math.floor(LabState.freq * tbSec);
+
+          ctx.save();
+          // 1波長ごとの区切りと番号を画面上部に表示
+          const yBracket = g.padT + 6;
+          for (let n = 0; n < Math.min(fullWaves, 16); n++) {
+            const x1 = g.padL + n * waveWidthPx;
+            const x2 = x1 + waveWidthPx;
+            if (x2 > g.padL + g.plotW + 1) break;
+
+            ctx.strokeStyle = n === 0 ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
+            ctx.lineWidth = n === 0 ? 2 : 1.2;
+            ctx.beginPath();
+            ctx.moveTo(x1 + 2, yBracket + 7);
+            ctx.lineTo(x1 + 2, yBracket);
+            ctx.lineTo(x2 - 2, yBracket);
+            ctx.lineTo(x2 - 2, yBracket + 7);
+            ctx.stroke();
+
+            if (waveWidthPx >= 26) {
+              ctx.fillStyle = n === 0 ? '#7dd3fc' : 'rgba(125, 211, 252, 0.8)';
+              ctx.font = 'bold 10px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'top';
+              ctx.fillText(`${n + 1}波`, (x1 + x2) / 2, yBracket + 3);
+            }
+          }
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // 角丸四角形ヘルパー
+      function roundRect(ctx, x, y, width, height, radius) {
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.lineTo(x + width - radius, y);
+        ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+        ctx.lineTo(x + width, y + height - radius);
+        ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+        ctx.lineTo(x + radius, y + height);
+        ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+        ctx.lineTo(x, y + radius);
+        ctx.quadraticCurveTo(x, y, x + radius, y);
+        ctx.closePath();
+      }
+
+      // 波形ラボ：空気の疎密波＆音叉連動ビジュアライザー描画
+      function renderLabPhysics() {
+        const canvas = document.getElementById('lab-phys-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        // 視覚的に見やすいスローモーション速度（振動数に比例して速く揺れる）
+        const freqRatio = LabState.freq / 400; // 0.25 ~ 2.2
+        const ampRatio = LabState.amp / 4.0;   // 0.125 ~ 1.0
+        const t = LabState.animPhase;
+
+        if (LabState.physMode === 'air') {
+          // === モードA：スピーカー振動板と空気の粒（縦波・疎密波） ===
+          const speakerX = 42;
+          const coneDisp = Math.sin(t * 2.2 * freqRatio) * (ampRatio * 11);
+
+          // スピーカー本体
+          ctx.fillStyle = '#334155';
+          roundRect(ctx, 8, h * 0.22, 22, h * 0.56, 5);
+          ctx.fill();
+
+          // 振動板（振幅に応じて大きく前後に揺れる）
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(speakerX + coneDisp, h * 0.12);
+          ctx.lineTo(30, h * 0.28);
+          ctx.lineTo(30, h * 0.72);
+          ctx.lineTo(speakerX + coneDisp, h * 0.88);
+          ctx.stroke();
+
+          // 空気の粒の描画エリア
+          const fieldL = 62;
+          const fieldW = w - fieldL - 16;
+          const kWave = (LabState.freq / 100) * 1.45; // 振動数が高いほど疎密の間隔が狭い
+          const maxShift = ampRatio * 15;
+
+          // 疎密の背景グラデーション帯（うっすら密度を可視化）
+          for (let px = 0; px < fieldW; px += 8) {
+            const xNorm = px / fieldW;
+            const phase = kWave * xNorm * Math.PI * 2 - t * 2.2 * freqRatio;
+            // 密度変化は変位の微分（cos）に比例
+            const density = Math.cos(phase) * ampRatio;
+            if (density > 0) {
+              ctx.fillStyle = `rgba(56, 189, 248, ${density * 0.16})`;
+              ctx.fillRect(fieldL + px, 8, 8, h - 30);
+            }
+          }
+
+          // 空気粒子を描画
+          for (const p of LabState.airParticles) {
+            const phase = kWave * p.baseX * Math.PI * 2 - t * 2.2 * freqRatio;
+            const dx = Math.sin(phase) * maxShift;
+            const x = fieldL + p.baseX * fieldW + dx;
+            const y = 14 + p.baseY * (h - 38);
+
+            if (p.isMarker) {
+              // 追跡用の赤い粒（その場で往復していることが一目でわかる）
+              const originX = fieldL + p.baseX * fieldW;
+              ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)';
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(originX - maxShift, y);
+              ctx.lineTo(originX + maxShift, y);
+              ctx.stroke();
+
+              ctx.fillStyle = '#fb7185';
+              ctx.beginPath();
+              ctx.arc(x, y, 5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+              ctx.beginPath();
+              ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          // === モードB：音叉（おんさ）の振動と広がる音波 ===
+          const cx = 86;
+          const cy = h * 0.46;
+          const vib = Math.sin(t * 4.5 * freqRatio) * (ampRatio * 10);
+
+          // 広がる音波の輪
+          const ringCount = Math.max(3, Math.round(LabState.freq / 120));
+          const maxR = w - cx;
+          for (let i = 0; i < ringCount; i++) {
+            const prog = ((t * 0.35 * freqRatio + i / ringCount) % 1);
+            const r = 28 + prog * maxR;
+            const alpha = (1 - prog) * (0.25 + ampRatio * 0.65);
+            ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+            ctx.lineWidth = 1.5 + ampRatio * 3;
+            ctx.beginPath();
+            ctx.arc(cx + 15, cy, r, -Math.PI * 0.38, Math.PI * 0.38);
+            ctx.stroke();
+          }
+
+          // 音叉の柄とU字本体
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineCap = 'round';
+          ctx.lineWidth = 7;
+          // 柄
+          ctx.beginPath();
+          ctx.moveTo(22, cy);
+          ctx.lineTo(54, cy);
+          ctx.stroke();
+          // 上の腕（振動する）
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 6.5;
+          ctx.beginPath();
+          ctx.moveTo(54, cy);
+          ctx.quadraticCurveTo(60, cy - 22, 82, cy - 22);
+          ctx.lineTo(132, cy - 22 - vib);
+          ctx.stroke();
+          // 下の腕（逆向きに振動する）
+          ctx.beginPath();
+          ctx.moveTo(54, cy);
+          ctx.quadraticCurveTo(60, cy + 22, 82, cy + 22);
+          ctx.lineTo(132, cy + 22 + vib);
+          ctx.stroke();
+
+          // 振幅の残像ライン
+          if (ampRatio > 0.15) {
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(132, cy - 22 - ampRatio * 10);
+            ctx.lineTo(132, cy - 22 + ampRatio * 10);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 5. タブ2：🎸 モノコード実験室の物理モデルと描画
+       * ========================================================================= */
+      const MonoState = {
+        lengthCm: 40,      // 20 ~ 60 cm
+        tension: 'mid',    // 'weak' | 'mid' | 'strong'
+        thickness: 'mid',  // 'thin' | 'mid' | 'thick'
+        force: 'mid',      // 'weak' | 'mid' | 'strong'
+        vibrationEnergy: 0,// はじいた後の減衰エネルギー 0..1
+        vibPhase: 0,
+        logs: []
+      };
+
+      // 物理法則 f = (1 / 2L) * sqrt(T / ρ) に基づく振動数計算
+      function calcMonoPhysics() {
+        // 基準: 長さ40cm, 張力mid, 太さmid => 330Hz (ミ)
+        const lenFactor = 40 / MonoState.lengthCm; // 半分(20cm)で2倍(660Hz)!
+        const tensionMap = { weak: 0.78, mid: 1.0, strong: 1.28 };
+        const thickMap = { thin: 1.25, mid: 1.0, thick: 0.78 };
+        const forceAmpMap = { weak: 1.0, mid: 2.2, strong: 3.6 };
+
+        const freq = Math.round(330 * lenFactor * tensionMap[MonoState.tension] * thickMap[MonoState.thickness]);
+        const amp = forceAmpMap[MonoState.force];
+        return { freq, amp };
+      }
+
+      function updateMonoLabels() {
+        const { freq, amp } = calcMonoPhysics();
+        document.getElementById('label-mono-len').textContent = `${MonoState.lengthCm} cm`;
+        document.getElementById('mono-badge-len').textContent = `${MonoState.lengthCm} cm`;
+        document.getElementById('mono-badge-hz').textContent = `${freq} Hz`;
+        document.getElementById('mono-wave-summary').textContent = `振幅: ${amp.toFixed(1)}マス / 振動数: ${freq}Hz（${hzToJapaneseNote(freq)}付近）`;
+      }
+
+      function pluckMonochord() {
+        const { freq, amp } = calcMonoPhysics();
+        MonoState.vibrationEnergy = 1.0;
+        SoundEngine.playPluck(freq, amp);
+        updateMonoLabels();
+      }
+
+      function renderMonoApparatus() {
+        const canvas = document.getElementById('mono-apparatus-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const { freq, amp } = calcMonoPhysics();
+
+        // 共鳴箱（木目調のボディ）
+        const boxL = 36;
+        const boxR = w - 36;
+        const boxW = boxR - boxL;
+        const boxY = h * 0.56;
+        const boxH = h * 0.34;
+
+        const grad = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+        grad.addColorStop(0, '#f59e0b');
+        grad.addColorStop(0.25, '#d97706');
+        grad.addColorStop(1, '#92400e');
+        ctx.fillStyle = grad;
+        roundRect(ctx, boxL, boxY, boxW, boxH, 8);
+        ctx.fill();
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // サウンドホール（共鳴穴）
+        ctx.fillStyle = '#451a03';
+        ctx.beginPath();
+        ctx.ellipse(boxL + boxW * 0.35, boxY + boxH * 0.52, 24, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 目盛り定規（cm）
+        const nutX = boxL + 36;           // 左端の固定駒（0cm）
+        const maxBridgeX = boxR - 46;     // 60cm位置
+        const scaleW = maxBridgeX - nutX;
+        const bridgeX = nutX + (MonoState.lengthCm / 60) * scaleW;
+        const stringY = boxY - 24;
+
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillRect(nutX, boxY + 2, scaleW, 16);
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 1;
+        ctx.font = 'bold 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#78350f';
+        ctx.textAlign = 'center';
+        for (let cm = 0; cm <= 60; cm += 10) {
+          const x = nutX + (cm / 60) * scaleW;
+          ctx.beginPath();
+          ctx.moveTo(x, boxY + 2);
+          ctx.lineTo(x, boxY + 8);
+          ctx.stroke();
+          ctx.fillText(`${cm}`, x, boxY + 16);
+        }
+
+        // 左の固定駒（ナット）
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.moveTo(nutX - 6, boxY);
+        ctx.lineTo(nutX + 6, boxY);
+        ctx.lineTo(nutX, stringY - 2);
+        ctx.closePath();
+        ctx.fill();
+
+        // 右の可動駒（ブリッジ：弦の長さを変える）
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(bridgeX - 10, boxY);
+        ctx.lineTo(bridgeX + 10, boxY);
+        ctx.lineTo(bridgeX, stringY - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.fillText('駒', bridgeX, boxY - 4);
+
+        // 右端のペグ／張力表示
+        const pegX = boxR - 18;
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bridgeX, stringY);
+        ctx.lineTo(pegX, boxY - 6);
+        ctx.stroke();
+
+        ctx.fillStyle = MonoState.tension === 'strong' ? '#ef4444' : (MonoState.tension === 'weak' ? '#38bdf8' : '#f59e0b');
+        ctx.beginPath();
+        ctx.arc(pegX, boxY - 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 弦の太さ
+        const strokeMap = { thin: 1.8, mid: 3.4, thick: 5.5 };
+        const strWidth = strokeMap[MonoState.thickness];
+
+        // 振動する弦（nutX 〜 bridgeX）
+        const activeAmpPx = MonoState.vibrationEnergy * (amp * 6.5);
+        const speedFactor = freq / 330;
+        const vibY = Math.sin(MonoState.vibPhase * 12 * speedFactor) * activeAmpPx;
+
+        // 残像（ブルブル感）
+        if (MonoState.vibrationEnergy > 0.03) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+          ctx.beginPath();
+          ctx.moveTo(nutX, stringY);
+          ctx.quadraticCurveTo((nutX + bridgeX) / 2, stringY - activeAmpPx * 1.4, bridgeX, stringY);
+          ctx.quadraticCurveTo((nutX + bridgeX) / 2, stringY + activeAmpPx * 1.4, nutX, stringY);
+          ctx.fill();
+        }
+
+        // 弦本体
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = strWidth;
+        ctx.beginPath();
+        ctx.moveTo(nutX, stringY);
+        ctx.quadraticCurveTo((nutX + bridgeX) / 2, stringY + vibY * 1.4, bridgeX, stringY);
+        ctx.stroke();
+
+        // 振動区間の長さ矢印
+        ctx.strokeStyle = '#ea580c';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(nutX, stringY - 22);
+        ctx.lineTo(bridgeX, stringY - 22);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function renderMonoScope() {
+        const canvas = document.getElementById('mono-scope-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const g = drawScopeGrid(ctx, w, h, 10);
+        const { freq, amp } = calcMonoPhysics();
+        // はじいた直後は明るく、普段も設定波形をくっきり表示
+        const glowBoost = 0.55 + MonoState.vibrationEnergy * 0.45;
+
+        ctx.strokeStyle = `rgba(251, 191, 36, ${glowBoost})`;
+        ctx.lineWidth = 3;
+        ctx.shadowColor = 'rgba(251, 191, 36, 0.5)';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        const steps = 260;
+        for (let i = 0; i <= steps; i++) {
+          const tNorm = i / steps;
+          const tSec = tNorm * 0.01;
+          const val = evalWaveSample(2 * Math.PI * freq * tSec, 'triangle');
+          const x = g.padL + tNorm * g.plotW;
+          const y = g.centerY - val * amp * g.gridYStep;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function renderMonoLogs() {
+        const tbody = document.getElementById('mono-log-body');
+        document.getElementById('mono-log-count').textContent = `${MonoState.logs.length} / 6件`;
+        if (MonoState.logs.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="py-5 text-center text-slate-400">条件をえらんで「記録する」を押すと、ここに結果がたまります</td></tr>`;
+          return;
+        }
+        const jpMap = { weak: '弱', mid: '中', strong: '強', thin: '細', thick: '太' };
+        tbody.innerHTML = MonoState.logs.map((row) => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2 font-mono font-bold text-amber-800">${row.lengthCm}cm</td>
+            <td class="py-1.5 px-1.5">${jpMap[row.tension]}</td>
+            <td class="py-1.5 px-1.5">${jpMap[row.thickness]}</td>
+            <td class="py-1.5 px-1.5">${jpMap[row.force]}</td>
+            <td class="py-1.5 px-2 font-mono font-extrabold text-sky-700">${row.freq}Hz</td>
+            <td class="py-1.5 px-2 font-mono font-extrabold text-rose-700">${row.amp.toFixed(1)}マス</td>
+          </tr>
+        `).join('');
+      }
+
+      /* =========================================================================
+       * 6. タブ3：🎤 リアル音測定（マイク＋ゼロクロストリガー＋ピッチ推定）
+       * ========================================================================= */
+      const MicState = {
+        active: false,
+        simMode: false, // マイクが使えない環境用のシミュレーションモード
+        frozen: false,
+        gain: 2.0,
+        useTrigger: true,
+        stream: null,
+        analyser: null,
+        source: null,
+        buffer: null,
+        frozenBuffer: null,
+        lastHz: 0,
+        lastAmp: 0,
+        simPhase: 0
+      };
+
+      async function startMicrophone() {
+        try {
+          await SoundEngine.ensureStarted();
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error('このブラウザではマイク機能がサポートされていません');
+          }
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          });
+          MicState.stream = stream;
+          MicState.source = SoundEngine.ctx.createMediaStreamSource(stream);
+          MicState.analyser = SoundEngine.ctx.createAnalyser();
+          MicState.analyser.fftSize = 2048;
+          MicState.source.connect(MicState.analyser);
+          MicState.buffer = new Float32Array(MicState.analyser.fftSize);
+
+          MicState.active = true;
+          MicState.simMode = false;
+          MicState.frozen = false;
+          updateMicUI();
+          showToast('マイク測定をスタートしました！声や音を出してみよう', 'success');
+        } catch (err) {
+          console.warn('Mic access error:', err);
+          showToast('マイクが使えないため「デモ体験モード」で起動します', 'warn');
+          startMicSimMode();
+        }
+      }
+
+      function startMicSimMode() {
+        MicState.active = true;
+        MicState.simMode = true;
+        MicState.frozen = false;
+        MicState.buffer = new Float32Array(2048);
+        updateMicUI();
+        showToast('デモ体験中：声の変化をシミュレーション表示しています', 'info');
+      }
+
+      function stopMicrophone() {
+        if (MicState.stream) {
+          MicState.stream.getTracks().forEach(t => t.stop());
+          MicState.stream = null;
+        }
+        if (MicState.source) {
+          try { MicState.source.disconnect(); } catch (_) {}
+          MicState.source = null;
+        }
+        MicState.active = false;
+        MicState.simMode = false;
+        MicState.frozen = false;
+        updateMicUI();
+      }
+
+      function updateMicUI() {
+        const dot = document.getElementById('mic-status-dot');
+        const btn = document.getElementById('btn-mic-toggle');
+        const freezeBtn = document.getElementById('btn-mic-freeze');
+        const overlay = document.getElementById('mic-idle-overlay');
+
+        if (MicState.active) {
+          overlay.classList.add('hidden');
+          dot.className = 'w-3 h-3 rounded-full bg-rose-500 animate-pulse';
+          btn.textContent = MicState.simMode ? '⏹️ デモ測定を止める' : '⏹️ マイクを止める';
+          btn.className = 'px-4 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-sm active:scale-95 transition';
+          freezeBtn.disabled = false;
+          freezeBtn.textContent = MicState.frozen ? '▶️ 動きを再開する' : '📸 波形をピタッと止める';
+        } else {
+          overlay.classList.remove('hidden');
+          dot.className = 'w-3 h-3 rounded-full bg-slate-300';
+          btn.textContent = '🎤 マイク測定をスタート';
+          btn.className = 'px-4 py-2 rounded-xl font-extrabold text-xs sm:text-sm bg-blue-600 hover:bg-blue-700 text-white shadow-sm active:scale-95 transition';
+          freezeBtn.disabled = true;
+          freezeBtn.textContent = '📸 波形をピタッと止める';
+          document.getElementById('mic-hz-val').textContent = '---';
+          document.getElementById('mic-note-val').textContent = '---';
+          document.getElementById('mic-amp-bar').style.width = '0%';
+        }
+      }
+
+      // 自己相関法による基本周波数（Hz）推定
+      function autoCorrelatePitch(buf, sampleRate) {
+        const size = buf.length;
+        let rms = 0;
+        for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
+        rms = Math.sqrt(rms / size);
+        if (rms < 0.015) return { hz: 0, rms }; // 無音
+
+        const minLag = Math.floor(sampleRate / 1100); // 最大1100Hz
+        const maxLag = Math.floor(sampleRate / 85);   // 最小85Hz
+        let bestLag = -1;
+        let bestCorr = 0;
+
+        for (let lag = minLag; lag <= maxLag && lag < size / 2; lag++) {
+          let corr = 0;
+          for (let i = 0; i < size / 2; i++) {
+            corr += buf[i] * buf[i + lag];
+          }
+          if (corr > bestCorr) {
+            bestCorr = corr;
+            bestLag = lag;
+          }
+        }
+        if (bestLag <= 0) return { hz: 0, rms };
+        const hz = Math.round(sampleRate / bestLag);
+        return { hz, rms };
+      }
+
+      function renderMicScope() {
+        const canvas = document.getElementById('mic-scope-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const g = drawScopeGrid(ctx, w, h, 10);
+
+        if (!MicState.active) {
+          ctx.restore();
+          return;
+        }
+
+        const sampleRate = (SoundEngine.ctx && SoundEngine.ctx.sampleRate) ? SoundEngine.ctx.sampleRate : 44100;
+        let data = MicState.buffer;
+
+        if (!MicState.frozen) {
+          if (MicState.simMode) {
+            // 模擬音声波形（時間とともに高さと大きさがゆるやかに変化）
+            MicState.simPhase += 0.025;
+            const simFreq = 260 + Math.sin(MicState.simPhase * 0.5) * 140;
+            const simAmp = 0.25 + Math.abs(Math.sin(MicState.simPhase * 0.8)) * 0.35;
+            for (let i = 0; i < data.length; i++) {
+              const t = i / sampleRate;
+              data[i] = simAmp * (0.75 * Math.sin(2 * Math.PI * simFreq * t + MicState.simPhase * 8)
+                                + 0.25 * Math.sin(4 * Math.PI * simFreq * t + MicState.simPhase * 16));
+            }
+          } else if (MicState.analyser) {
+            MicState.analyser.getFloatTimeDomainData(data);
+          }
+
+          const { hz, rms } = autoCorrelatePitch(data, sampleRate);
+          MicState.lastHz = hz;
+          MicState.lastAmp = rms;
+
+          // UI数値更新
+          document.getElementById('mic-hz-val').textContent = hz > 0 ? hz : '---';
+          document.getElementById('mic-note-val').textContent = hz > 0 ? hzToJapaneseNote(hz) : '---';
+          const pct = Math.min(100, Math.round(rms * 280 * (MicState.gain / 2)));
+          document.getElementById('mic-amp-bar').style.width = `${pct}%`;
+        } else if (MicState.frozenBuffer) {
+          data = MicState.frozenBuffer;
+        }
+
+        // 0.01秒分のサンプル数
+        const samplesToShow = Math.min(data.length - 10, Math.floor(sampleRate * 0.01));
+
+        // 立ち上がりゼロクロストリガー検索（波形を画面にピタッと安定表示）
+        let startIdx = 0;
+        if (MicState.useTrigger) {
+          const searchLimit = data.length - samplesToShow - 2;
+          for (let i = 1; i < searchLimit; i++) {
+            if (data[i - 1] <= 0 && data[i] > 0) {
+              startIdx = i;
+              break;
+            }
+          }
+        }
+
+        // 波形描画
+        ctx.strokeStyle = MicState.frozen ? '#34d399' : '#38bdf8';
+        ctx.lineWidth = 2.8;
+        ctx.shadowColor = MicState.frozen ? 'rgba(52, 211, 153, 0.5)' : 'rgba(56, 189, 248, 0.5)';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        for (let i = 0; i < samplesToShow; i++) {
+          const x = g.padL + (i / samplesToShow) * g.plotW;
+          const v = Math.max(-4, Math.min(4, data[startIdx + i] * 4 * MicState.gain));
+          const y = g.centerY - v * g.gridYStep;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (MicState.frozen) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.9)';
+          roundRect(ctx, g.padL + 8, g.padT + 8, 96, 22, 6);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('📸 一時停止中', g.padL + 56, g.padT + 19);
+        }
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 7. タブ4：🎯 ミッション＆クイズ（全8問：読み取り＋計算＋実践作成）
+       * ========================================================================= */
+      const QUIZ_DATA = [
+        {
+          type: 'choice',
+          badge: '波形読み取り ①',
+          question: '点線の「波A」と比べて、黄色の「波B」はどんな音ですか？',
+          waveA: { amp: 1.5, freq: 300 },
+          waveB: { amp: 3.0, freq: 300 },
+          choices: [
+            '波Aより【大きく】て、高さは【同じ】音',
+            '波Aより【高く】て、大きさは【同じ】音',
+            '波Aより【小さく】て、【高い】音',
+            '波Aより【大きく】て、【高い】音'
+          ],
+          correctIdx: 0,
+          explain: '波の数はどちらも3個（300Hz）なので音の高さは同じです。中心から山までの高さ（振幅）が1.5マス→3.0マスと2倍になっているので、波Bは「大きい音」になります！'
+        },
+        {
+          type: 'choice',
+          badge: '波形読み取り ②',
+          question: '点線の「波A」と比べて、黄色の「波B」はどんな音ですか？',
+          waveA: { amp: 2.0, freq: 200 },
+          waveB: { amp: 2.0, freq: 400 },
+          choices: [
+            '波Aより【大きく】て、高さは【同じ】音',
+            '波Aより【小さく】て、高さは【同じ】音',
+            '波Aより【高く】て、大きさは【同じ】音',
+            '波Aより【低く】て、大きさは【同じ】音'
+          ],
+          correctIdx: 2,
+          explain: '振幅はどちらも2.0マスなので音の大きさは同じ！0.01秒間の波の数が2個→4個（振動数が200Hz→400Hzと2倍）に増えているので、波Bは「高い音」です。'
+        },
+        {
+          type: 'build',
+          badge: '実践ミッション ①',
+          question: 'スライダーを動かして、波A（振幅2.0マス・300Hz）と比べて「高さは同じで、もっと大きい音（振幅3.5マス）」の波Bを作ろう！',
+          waveA: { amp: 2.0, freq: 300 },
+          target: { amp: 3.5, freq: 300 },
+          initB: { amp: 2.0, freq: 500 },
+          explain: '大成功！高さが同じ＝振動数は300Hzのまま、大きい音＝振幅を3.5マスに大きくすればOKです。'
+        },
+        {
+          type: 'choice',
+          badge: '振動数の計算 ①',
+          question: '画面全体（0.01秒間）に黄色の波がちょうど【5個】入っています。この音の振動数は何Hzでしょう？',
+          waveA: null,
+          waveB: { amp: 2.5, freq: 500 },
+          choices: ['5 Hz', '50 Hz', '500 Hz', '5000 Hz'],
+          correctIdx: 2,
+          explain: '振動数は「1秒間に振動する回数」です。0.01秒間に5回振動するので、1秒間（100倍の時間）では 5 × 100 ＝ 500回 → 500 Hz になります！'
+        },
+        {
+          type: 'choice',
+          badge: '波形読み取り ③',
+          question: '点線の「波A」と比べて、黄色の「波B」はどんな音ですか？',
+          waveA: { amp: 3.0, freq: 200 },
+          waveB: { amp: 1.5, freq: 600 },
+          choices: [
+            '波Aより【大きく】て、【低い】音',
+            '波Aより【小さく】て、【高い】音',
+            '波Aより【大きく】て、【高い】音',
+            '波Aより【小さく】て、【低い】音'
+          ],
+          correctIdx: 1,
+          explain: '振幅が3.0マス→1.5マスと半分なので「小さい音」、波の数が2個→6個に増えているので「高い音」です！2つの変化を別々にチェックするのがコツだよ。'
+        },
+        {
+          type: 'build',
+          badge: '実践ミッション ②',
+          question: 'スライダーを動かして、波A（振幅2.0マス・200Hz）と比べて「大きさは同じで、1オクターブ高い音（振動数2倍＝400Hz）」を作ろう！',
+          waveA: { amp: 2.0, freq: 200 },
+          target: { amp: 2.0, freq: 400 },
+          initB: { amp: 3.5, freq: 200 },
+          explain: 'おみごと！1オクターブ高い音は振動数がちょうど2倍（200Hz→400Hz、画面の波の数も2個→4個）になります。'
+        },
+        {
+          type: 'choice',
+          badge: 'ひっかけ注意！',
+          question: '黄色の波は、中心線から山の頂上までが2.0マス、山から谷までが4.0マスです。この波の「振幅」はいくつ？',
+          waveA: null,
+          waveB: { amp: 2.0, freq: 300 },
+          choices: ['1.0 マス', '2.0 マス', '4.0 マス', '6.0 マス'],
+          correctIdx: 1,
+          explain: 'テスト超頻出のひっかけ問題！振幅は「中心線から山の頂上（または谷の底）までの長さ」なので、2.0マスが正解です。山から谷までは振幅の2倍なので注意！'
+        },
+        {
+          type: 'build',
+          badge: '最終ミッション！',
+          question: '波A（振幅3.0マス・600Hz）と比べて、「振幅が半分（1.5マス）で、振動数も半分（300Hz）」の波Bを作ってみよう！',
+          waveA: { amp: 3.0, freq: 600 },
+          target: { amp: 1.5, freq: 300 },
+          initB: { amp: 3.0, freq: 600 },
+          explain: 'パーフェクト！振幅を半分にすると小さく、振動数を半分にすると低い音になります。これで音の波形マスターだね！'
+        }
+      ];
+
+      const QuizState = {
+        currentIdx: 0,
+        score: 0,
+        answered: new Array(QUIZ_DATA.length).fill(null), // null | true | false
+        buildAmp: 2.0,
+        buildFreq: 400
+      };
+
+      function loadQuizQuestion(idx) {
+        QuizState.currentIdx = idx;
+        const q = QUIZ_DATA[idx];
+
+        document.getElementById('quiz-type-badge').textContent = q.badge;
+        document.getElementById('quiz-progress-text').textContent = `第 ${idx + 1} 問 / 全 ${QUIZ_DATA.length} 問`;
+        document.getElementById('quiz-question-text').textContent = q.question;
+        document.getElementById('quiz-score-val').textContent = QuizState.score;
+
+        const btnHearA = document.getElementById('btn-quiz-hear-a');
+        const legend = document.getElementById('quiz-canvas-legend');
+        if (q.waveA) {
+          btnHearA.classList.remove('hidden');
+          legend.innerHTML = `<span class="text-cyan-300">--- 波A（基準）</span><span class="text-amber-300">─── 波B（くらべる音）</span>`;
+        } else {
+          btnHearA.classList.add('hidden');
+          legend.innerHTML = `<span class="text-amber-300">─── 観察する波</span>`;
+        }
+
+        const choiceBox = document.getElementById('quiz-choice-box');
+        const buildBox = document.getElementById('quiz-build-box');
+        const fbBox = document.getElementById('quiz-feedback-box');
+        fbBox.classList.add('hidden');
+
+        if (q.type === 'choice') {
+          choiceBox.classList.remove('hidden');
+          buildBox.classList.add('hidden');
+
+          const list = document.getElementById('quiz-choices-list');
+          list.innerHTML = '';
+          q.choices.forEach((text, cIdx) => {
+            const btn = document.createElement('button');
+            btn.className = 'w-full text-left px-4 py-3 rounded-xl border-2 border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 font-bold text-xs sm:text-sm text-slate-800 transition-all active:scale-[0.99]';
+            btn.innerHTML = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white border border-slate-300 text-xs font-mono font-extrabold mr-2">${cIdx + 1}</span>${text}`;
+            btn.addEventListener('click', () => handleChoiceAnswer(cIdx, btn));
+            list.appendChild(btn);
+          });
+        } else {
+          choiceBox.classList.add('hidden');
+          buildBox.classList.remove('hidden');
+          QuizState.buildAmp = q.initB.amp;
+          QuizState.buildFreq = q.initB.freq;
+          document.getElementById('quiz-build-amp').value = QuizState.buildAmp;
+          document.getElementById('quiz-build-freq').value = QuizState.buildFreq;
+          document.getElementById('quiz-build-amp-label').textContent = `${QuizState.buildAmp.toFixed(1)} マス`;
+          document.getElementById('quiz-build-freq-label').textContent = `${QuizState.buildFreq} Hz`;
+        }
+
+        renderQuizMapDots();
+        renderQuizScope();
+      }
+
+      function handleChoiceAnswer(cIdx, clickedBtn) {
+        const q = QUIZ_DATA[QuizState.currentIdx];
+        const isCorrect = cIdx === q.correctIdx;
+
+        // 全ボタンをロックし色分け
+        const buttons = document.querySelectorAll('#quiz-choices-list button');
+        buttons.forEach((b, i) => {
+          b.disabled = true;
+          if (i === q.correctIdx) {
+            b.className = 'w-full text-left px-4 py-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 font-extrabold text-xs sm:text-sm text-emerald-900';
+          } else if (i === cIdx && !isCorrect) {
+            b.className = 'w-full text-left px-4 py-3 rounded-xl border-2 border-rose-400 bg-rose-50 font-bold text-xs sm:text-sm text-rose-800';
+          } else {
+            b.className = 'w-full text-left px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 opacity-55 font-bold text-xs sm:text-sm text-slate-500';
+          }
+        });
+
+        finalizeQuizResult(isCorrect, q.explain);
+      }
+
+      function handleBuildAnswer() {
+        const q = QUIZ_DATA[QuizState.currentIdx];
+        const ampOk = Math.abs(QuizState.buildAmp - q.target.amp) < 0.01;
+        const freqOk = Math.abs(QuizState.buildFreq - q.target.freq) < 1;
+        const isCorrect = ampOk && freqOk;
+
+        if (isCorrect) {
+          finalizeQuizResult(true, q.explain);
+        } else {
+          SoundEngine.playQuizSfx(false);
+          const hints = [];
+          if (!ampOk) {
+            hints.push(QuizState.buildAmp < q.target.amp ? '振幅をもう少し大きくしてみよう！' : '振幅をもう少し小さくしてみよう！');
+          }
+          if (!freqOk) {
+            hints.push(QuizState.buildFreq < q.target.freq ? '振動数をもう少し高く（波を多く）してみよう！' : '振動数をもう少し低く（波を少なく）してみよう！');
+          }
+          showToast(`おしい！ ${hints.join(' ')}`, 'warn');
+        }
+      }
+
+      function finalizeQuizResult(isCorrect, explainText) {
+        if (QuizState.answered[QuizState.currentIdx] === null && isCorrect) {
+          QuizState.score += 100;
+        }
+        QuizState.answered[QuizState.currentIdx] = isCorrect;
+        document.getElementById('quiz-score-val').textContent = QuizState.score;
+
+        SoundEngine.playQuizSfx(isCorrect);
+
+        const fbBox = document.getElementById('quiz-feedback-box');
+        fbBox.classList.remove('hidden');
+        if (isCorrect) {
+          fbBox.className = 'rounded-2xl p-4 border-2 shadow-sm bg-emerald-50 border-emerald-400 text-emerald-950';
+          document.getElementById('quiz-fb-icon').textContent = '🎉';
+          document.getElementById('quiz-fb-title').textContent = '大正解！ (+100点)';
+        } else {
+          fbBox.className = 'rounded-2xl p-4 border-2 shadow-sm bg-rose-50 border-rose-300 text-rose-950';
+          document.getElementById('quiz-fb-icon').textContent = '💡';
+          document.getElementById('quiz-fb-title').textContent = 'おしい！ポイントを確認しよう';
+        }
+        document.getElementById('quiz-fb-desc').textContent = explainText;
+
+        const nextBtn = document.getElementById('btn-quiz-next');
+        nextBtn.textContent = QuizState.currentIdx < QUIZ_DATA.length - 1
+          ? '次の問題へすすむ →'
+          : '🏆 全問終了！もういちど挑戦する';
+
+        renderQuizMapDots();
+      }
+
+      function renderQuizMapDots() {
+        const container = document.getElementById('quiz-map-dots');
+        container.innerHTML = '';
+        QUIZ_DATA.forEach((_, i) => {
+          const st = QuizState.answered[i];
+          const isCur = i === QuizState.currentIdx;
+          const btn = document.createElement('button');
+          let cls = 'py-1.5 rounded-lg text-xs font-mono font-extrabold border transition ';
+          if (st === true) cls += 'bg-emerald-500 text-white border-emerald-600 ';
+          else if (st === false) cls += 'bg-rose-400 text-white border-rose-500 ';
+          else cls += 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200 ';
+          if (isCur) cls += 'ring-2 ring-blue-500 ring-offset-1';
+          btn.className = cls;
+          btn.textContent = i + 1;
+          btn.addEventListener('click', () => loadQuizQuestion(i));
+          container.appendChild(btn);
+        });
+      }
+
+      function renderQuizScope() {
+        const canvas = document.getElementById('quiz-scope-canvas');
+        const { w, h, dpr } = syncCanvasResolution(canvas);
+        if (w === 0) return;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const g = drawScopeGrid(ctx, w, h, 10);
+        const q = QUIZ_DATA[QuizState.currentIdx];
+
+        // 基準波A（点線・シアン）
+        if (q.waveA) {
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          for (let i = 0; i <= 260; i++) {
+            const tNorm = i / 260;
+            const val = Math.sin(2 * Math.PI * q.waveA.freq * (tNorm * 0.01));
+            const x = g.padL + tNorm * g.plotW;
+            const y = g.centerY - val * q.waveA.amp * g.gridYStep;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 波B（実線・アンバー）
+        const bAmp = q.type === 'build' ? QuizState.buildAmp : q.waveB.amp;
+        const bFreq = q.type === 'build' ? QuizState.buildFreq : q.waveB.freq;
+
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = 'rgba(251, 191, 36, 0.5)';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        for (let i = 0; i <= 280; i++) {
+          const tNorm = i / 280;
+          const val = Math.sin(2 * Math.PI * bFreq * (tNorm * 0.01));
+          const x = g.padL + tNorm * g.plotW;
+          const y = g.centerY - val * bAmp * g.gridYStep;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 8. タブ5：📖 暗記フラッシュカード生成
+       * ========================================================================= */
+      const FLASHCARDS = [
+        { q: '音の大きさを決める、振動する幅のことを何という？', a: '振幅（しんぷく）', note: '中心線から山の頂上までの長さ！' },
+        { q: '音の高さを決める、1秒間に振動する回数を何という？', a: '振動数（しんどうすう）', note: '単位は Hz（ヘルツ）' },
+        { q: '0.01秒間に波が4個入っているとき、振動数は何Hz？', a: '400 Hz', note: '4個 × 100 = 400回（1秒間）' },
+        { q: 'モノコードで「音を高くする」3つの方法は？', a: '短くする・強く張る・細くする', note: '3つとも振動数が増える！' },
+        { q: 'モノコードの弦を「強くはじく」と、音はどう変わる？', a: '大きくなる（高さは同じ）', note: '振幅だけが大きくなり、振動数は変わらない！' },
+        { q: '空気のない宇宙空間（真空）で、音は伝わる？', a: '伝わらない', note: '音を伝える物質（空気など）がないため。' }
+      ];
+
+      function initFlashcards() {
+        const grid = document.getElementById('flashcards-grid');
+        grid.innerHTML = FLASHCARDS.map((card, i) => `
+          <div class="flashcard h-32" data-fc="${i}">
+            <div class="flashcard-inner w-full h-full">
+              <div class="flashcard-front absolute inset-0 rounded-2xl bg-gradient-to-br from-slate-50 to-blue-50 border-2 border-blue-200 p-3.5 flex flex-col justify-between shadow-sm">
+                <span class="text-[11px] font-extrabold text-blue-600">Q${i + 1}. タップして答えを見る</span>
+                <p class="text-xs sm:text-sm font-extrabold text-slate-800 leading-snug">${card.q}</p>
+                <span class="text-[10px] text-slate-400 self-end">↻ めくる</span>
+              </div>
+              <div class="flashcard-back absolute inset-0 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-3.5 flex flex-col justify-between shadow-md">
+                <span class="text-[11px] font-bold text-blue-200">A${i + 1}. 答え</span>
+                <p class="text-base sm:text-lg font-extrabold tracking-tight">${card.a}</p>
+                <p class="text-[11px] text-blue-100 font-medium">💡 ${card.note}</p>
+              </div>
+            </div>
+          </div>
+        `).join('');
+
+        grid.querySelectorAll('.flashcard').forEach(el => {
+          el.addEventListener('click', () => el.classList.toggle('flipped'));
+        });
+      }
+
+      /* =========================================================================
+       * 9. イベントリスナー設定
+       * ========================================================================= */
+      let activeTab = 'lab';
+
+      function setupEventListeners() {
+        // タブ切替
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const target = btn.dataset.tab;
+            if (target === activeTab) return;
+
+            // タブ切替時に連続音を止めて安全に
+            if (activeTab === 'lab') SoundEngine.stopLabTone();
+            if (activeTab === 'mic' && MicState.active) stopMicrophone();
+            updateLabPlayButtonUI();
+
+            activeTab = target;
+            document.querySelectorAll('.tab-btn').forEach(b => {
+              const isAct = b.dataset.tab === target;
+              b.className = isAct
+                ? 'tab-btn active flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap bg-white text-blue-700 shadow-sm'
+                : 'tab-btn flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60';
+            });
+
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+            const panel = document.getElementById(`panel-${target}`);
+            if (panel) panel.classList.remove('hidden');
+
+            // 表示直後にCanvasサイズを再計算して描画
+            requestAnimationFrame(() => {
+              if (target === 'lab') { renderLabScope(); renderLabPhysics(); }
+              if (target === 'monochord') { renderMonoApparatus(); renderMonoScope(); }
+              if (target === 'mic') { renderMicScope(); }
+              if (target === 'quiz') { renderQuizScope(); }
+            });
+          });
+        });
+
+        // マスター音量＆全音ストップ
+        document.getElementById('master-volume-slider').addEventListener('input', (e) => {
+          SoundEngine.setMasterVolume(Number(e.target.value) / 100);
+        });
+        document.getElementById('panic-mute-btn').addEventListener('click', () => {
+          SoundEngine.stopAll();
+          if (MicState.active) stopMicrophone();
+          showToast('すべての音を停止しました', 'info');
+        });
+
+        // ---------- タブ1：波形ラボ操作 ----------
+        document.getElementById('btn-lab-play').addEventListener('click', async () => {
+          if (SoundEngine.isLabPlaying) {
+            SoundEngine.stopLabTone();
+          } else {
+            await SoundEngine.startLabTone(LabState.freq, LabState.amp, LabState.waveType);
+          }
+          updateLabPlayButtonUI();
+        });
+
+        document.getElementById('btn-lab-ping').addEventListener('click', () => {
+          SoundEngine.playPing(LabState.freq, LabState.amp, LabState.waveType, 1.3);
+        });
+
+        const sliderAmp = document.getElementById('slider-lab-amp');
+        const sliderFreq = document.getElementById('slider-lab-freq');
+
+        sliderAmp.addEventListener('input', () => {
+          const prev = LabState.amp;
+          LabState.amp = parseFloat(sliderAmp.value);
+          SoundEngine.updateLabTone(LabState.freq, LabState.amp, LabState.waveType);
+          const msg = LabState.amp > prev
+            ? `振幅を ${LabState.amp.toFixed(1)}マス に大きくしたよ → 音が大きくなり、波のたての高さが高くなった！（波の数は変わらないよ）`
+            : `振幅を ${LabState.amp.toFixed(1)}マス に小さくしたよ → 音が小さくなり、波がひらべったくなった！（高さは同じだよ）`;
+          updateLabMetricsUI(msg);
+        });
+
+        sliderFreq.addEventListener('input', () => {
+          const prev = LabState.freq;
+          LabState.freq = parseInt(sliderFreq.value, 10);
+          SoundEngine.updateLabTone(LabState.freq, LabState.amp, LabState.waveType);
+          const msg = LabState.freq > prev
+            ? `振動数を ${LabState.freq}Hz にふやしたよ → 音が高くなり、画面内の波がギッシリ増えた！（振幅は変わらないよ）`
+            : `振動数を ${LabState.freq}Hz にへらしたよ → 音が低くなり、波の数がゆったり減った！（大きさは同じだよ）`;
+          updateLabMetricsUI(msg);
+        });
+
+        // ガイド・固定・フリーズボタン
+        document.getElementById('btn-guide-amp').addEventListener('click', (e) => {
+          LabState.showAmpGuide = !LabState.showAmpGuide;
+          e.currentTarget.className = LabState.showAmpGuide
+            ? 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-rose-50 text-rose-700 border-rose-300 shadow-sm'
+            : 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-500 border-slate-200';
+        });
+
+        document.getElementById('btn-guide-freq').addEventListener('click', (e) => {
+          LabState.showFreqGuide = !LabState.showFreqGuide;
+          e.currentTarget.className = LabState.showFreqGuide
+            ? 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-sky-50 text-sky-700 border-sky-300 shadow-sm'
+            : 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-500 border-slate-200';
+        });
+
+        document.getElementById('btn-hold-ref').addEventListener('click', (e) => {
+          const legend = document.getElementById('lab-ref-legend');
+          if (LabState.refWave) {
+            LabState.refWave = null;
+            legend.classList.add('hidden');
+            e.currentTarget.textContent = '📌 基準波(A)を固定';
+            e.currentTarget.className = 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-700 border-slate-300 hover:bg-cyan-50';
+            showToast('基準波(A)の固定を解除しました', 'info');
+          } else {
+            LabState.refWave = { amp: LabState.amp, freq: LabState.freq, waveType: LabState.waveType };
+            document.getElementById('ref-info-text').textContent = `${LabState.amp.toFixed(1)}マス / ${LabState.freq}Hz`;
+            legend.classList.remove('hidden');
+            e.currentTarget.textContent = '✖ 基準波(A)を消す';
+            e.currentTarget.className = 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-cyan-50 text-cyan-800 border-cyan-400 shadow-sm';
+            showToast('いまの波形を点線(A)で固定しました！スライダーを動かして比べよう', 'success');
+          }
+        });
+
+        document.getElementById('btn-lab-freeze').addEventListener('click', (e) => {
+          LabState.isFrozen = !LabState.isFrozen;
+          e.currentTarget.textContent = LabState.isFrozen ? '▶️ 動きを再開' : '⏸️ 動きを止める';
+          e.currentTarget.className = LabState.isFrozen
+            ? 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-amber-100 text-amber-800 border-amber-400 shadow-sm'
+            : 'px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all bg-slate-50 text-slate-700 border-slate-300 hover:bg-amber-50';
+        });
+
+        // タイムベース切替（0.01秒 / 0.02秒）
+        document.querySelectorAll('.tb-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            LabState.timebaseMs = parseInt(btn.dataset.tb, 10);
+            document.querySelectorAll('.tb-btn').forEach(b => {
+              b.className = b === btn
+                ? 'tb-btn px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-600 text-white'
+                : 'tb-btn px-2 py-0.5 rounded text-[11px] font-mono font-bold text-slate-300 hover:text-white';
+            });
+            updateLabMetricsUI();
+          });
+        });
+
+        // 物理ビジュアライザー切替（空気の粒 / 音叉）
+        document.querySelectorAll('.phys-mode-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            LabState.physMode = btn.dataset.phys;
+            document.querySelectorAll('.phys-mode-btn').forEach(b => {
+              b.className = b === btn
+                ? 'phys-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-sm'
+                : 'phys-mode-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
+            });
+            const cap = document.getElementById('phys-caption');
+            cap.innerHTML = LabState.physMode === 'air'
+              ? '<span>赤い粒に注目！空気の粒はその場で左右にゆれ、波だけが右へ伝わります。</span><span class="hidden sm:inline text-amber-300 font-bold">疎＝すきま広い / 密＝ぎっしり</span>'
+              : '<span>音叉の腕のふるえ幅が「振幅」、1秒間にふるえる回数が「振動数」です。</span><span class="hidden sm:inline text-sky-300 font-bold">音波がまわりに広がるよ</span>';
+          });
+        });
+
+        // ワンタッププリセット
+        const presets = {
+          base:  { amp: 2.0, freq: 400, msg: '基本の音（2.0マス / 400Hz）にセットしたよ。「基準波(A)を固定」しておくと他と比べやすいよ！' },
+          loud:  { amp: 4.0, freq: 400, msg: '振幅を2倍（4.0マス）にしたよ！振動数は400Hzのままなので、同じ高さで大きい音になるね。' },
+          quiet: { amp: 1.0, freq: 400, msg: '振幅を半分（1.0マス）にしたよ！波の高さが低くなって、小さい音になったね。' },
+          high:  { amp: 2.0, freq: 800, msg: '振動数を2倍（800Hz）にしたよ！1オクターブ高い音になり、画面の波の数も2倍（8個）に増えたね！' },
+          low:   { amp: 2.0, freq: 200, msg: '振動数を半分（200Hz）にしたよ！1オクターブ低い音になり、画面の波の数も半分（2個）になったね！' },
+          a440:  { amp: 2.0, freq: 440, msg: '楽器のチューニングに使う「基準のラ（440Hz）」だよ。1秒間に440回振動しているんだ！' }
+        };
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = presets[btn.dataset.preset];
+            if (!p) return;
+            LabState.amp = p.amp;
+            LabState.freq = p.freq;
+            sliderAmp.value = p.amp;
+            sliderFreq.value = p.freq;
+            SoundEngine.updateLabTone(LabState.freq, LabState.amp, LabState.waveType);
+            if (!SoundEngine.isLabPlaying) {
+              SoundEngine.playPing(LabState.freq, LabState.amp, LabState.waveType, 1.0);
+            }
+            updateLabMetricsUI(p.msg);
+          });
+        });
+
+        // ミニ鍵盤
+        document.querySelectorAll('#lab-piano-keys .piano-key').forEach(key => {
+          key.addEventListener('click', () => {
+            const hz = parseInt(key.dataset.hz, 10);
+            LabState.freq = hz;
+            sliderFreq.value = hz;
+            SoundEngine.updateLabTone(LabState.freq, LabState.amp, LabState.waveType);
+            if (!SoundEngine.isLabPlaying) {
+              SoundEngine.playPing(hz, LabState.amp, LabState.waveType, 0.9);
+            }
+            updateLabMetricsUI(`音階「${key.querySelector('span').textContent}」は 約${hz}Hz だよ！低いド(262Hz)と高いド(523Hz)は振動数が約2倍の関係だね。`);
+          });
+        });
+
+        // 音色切替
+        document.querySelectorAll('.wave-type-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            LabState.waveType = btn.dataset.wave;
+            document.querySelectorAll('.wave-type-btn').forEach(b => {
+              b.className = b === btn
+                ? 'wave-type-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-blue-700 shadow-sm'
+                : 'wave-type-btn px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900';
+            });
+            SoundEngine.updateLabTone(LabState.freq, LabState.amp, LabState.waveType);
+            updateLabMetricsUI('音色（波形のかたち）を変えたよ！同じ振幅・同じ振動数でも、波の形がちがうと聞こえる「音色」が変わるんだ（発展）。');
+          });
+        });
+
+        // ---------- タブ2：モノコード操作 ----------
+        document.getElementById('slider-mono-len').addEventListener('input', (e) => {
+          MonoState.lengthCm = parseInt(e.target.value, 10);
+          updateMonoLabels();
+        });
+
+        function bindMonoGroup(groupId, prop, activeClass) {
+          const group = document.getElementById(groupId);
+          group.querySelectorAll('.mono-opt-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+              MonoState[prop] = btn.dataset.val;
+              group.querySelectorAll('.mono-opt-btn').forEach(b => {
+                b.className = b === btn
+                  ? `mono-opt-btn py-2 rounded-xl text-xs font-bold border-2 shadow-sm ${activeClass}`
+                  : 'mono-opt-btn py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700';
+              });
+              updateMonoLabels();
+              pluckMonochord();
+            });
+          });
+        }
+        bindMonoGroup('mono-tension-group', 'tension', 'border-blue-500 bg-blue-50 text-blue-800');
+        bindMonoGroup('mono-thick-group', 'thickness', 'border-blue-500 bg-blue-50 text-blue-800');
+        bindMonoGroup('mono-force-group', 'force', 'border-rose-500 bg-rose-50 text-rose-800');
+
+        document.getElementById('btn-mono-pluck').addEventListener('click', pluckMonochord);
+        // キャンバスを直接タップしてもはじける（ピンチズームを妨げないclickイベントを使用）
+        document.getElementById('mono-canvas-wrap').addEventListener('click', pluckMonochord);
+
+        document.getElementById('btn-mono-record').addEventListener('click', () => {
+          const { freq, amp } = calcMonoPhysics();
+          if (MonoState.logs.length >= 6) {
+            MonoState.logs.shift();
+          }
+          MonoState.logs.push({
+            lengthCm: MonoState.lengthCm,
+            tension: MonoState.tension,
+            thickness: MonoState.thickness,
+            force: MonoState.force,
+            freq,
+            amp
+          });
+          renderMonoLogs();
+          showToast('実験ノートに記録しました！条件を1つだけ変えて比べてみよう', 'success');
+        });
+
+        document.getElementById('btn-mono-clear').addEventListener('click', () => {
+          MonoState.logs = [];
+          renderMonoLogs();
+        });
+
+        // ---------- タブ3：マイク測定操作 ----------
+        document.getElementById('btn-mic-toggle').addEventListener('click', () => {
+          if (MicState.active) stopMicrophone();
+          else startMicrophone();
+        });
+        document.getElementById('btn-mic-start-overlay').addEventListener('click', startMicrophone);
+        document.getElementById('btn-mic-sim-demo').addEventListener('click', startMicSimMode);
+
+        document.getElementById('btn-mic-freeze').addEventListener('click', () => {
+          if (!MicState.active) return;
+          MicState.frozen = !MicState.frozen;
+          if (MicState.frozen && MicState.buffer) {
+            MicState.frozenBuffer = new Float32Array(MicState.buffer);
+          }
+          updateMicUI();
+        });
+
+        document.getElementById('slider-mic-gain').addEventListener('input', (e) => {
+          MicState.gain = parseFloat(e.target.value);
+          document.getElementById('mic-gain-label').textContent = `${MicState.gain.toFixed(1)}x`;
+        });
+        document.getElementById('chk-mic-trigger').addEventListener('change', (e) => {
+          MicState.useTrigger = e.target.checked;
+        });
+
+        // ---------- タブ4：クイズ操作 ----------
+        document.getElementById('btn-quiz-hear-a').addEventListener('click', () => {
+          const q = QUIZ_DATA[QuizState.currentIdx];
+          if (q.waveA) SoundEngine.playPing(q.waveA.freq, q.waveA.amp, 'sine', 1.0);
+        });
+        document.getElementById('btn-quiz-hear-b').addEventListener('click', () => {
+          const q = QUIZ_DATA[QuizState.currentIdx];
+          const bAmp = q.type === 'build' ? QuizState.buildAmp : q.waveB.amp;
+          const bFreq = q.type === 'build' ? QuizState.buildFreq : q.waveB.freq;
+          SoundEngine.playPing(bFreq, bAmp, 'sine', 1.0);
+        });
+
+        document.getElementById('quiz-build-amp').addEventListener('input', (e) => {
+          QuizState.buildAmp = parseFloat(e.target.value);
+          document.getElementById('quiz-build-amp-label').textContent = `${QuizState.buildAmp.toFixed(1)} マス`;
+          renderQuizScope();
+        });
+        document.getElementById('quiz-build-freq').addEventListener('input', (e) => {
+          QuizState.buildFreq = parseInt(e.target.value, 10);
+          document.getElementById('quiz-build-freq-label').textContent = `${QuizState.buildFreq} Hz`;
+          renderQuizScope();
+        });
+        document.getElementById('btn-quiz-submit-build').addEventListener('click', handleBuildAnswer);
+
+        document.getElementById('btn-quiz-next').addEventListener('click', () => {
+          if (QuizState.currentIdx < QUIZ_DATA.length - 1) {
+            loadQuizQuestion(QuizState.currentIdx + 1);
+          } else {
+            QuizState.score = 0;
+            QuizState.answered.fill(null);
+            loadQuizQuestion(0);
+            showToast('ミッションを最初からスタートしました！', 'info');
+          }
+        });
+
+        document.getElementById('btn-quiz-reset').addEventListener('click', () => {
+          QuizState.score = 0;
+          QuizState.answered.fill(null);
+          loadQuizQuestion(0);
+          showToast('スコアをリセットしました', 'info');
+        });
+
+        // 画面リサイズ・回転時の再描画
+        window.addEventListener('resize', () => {
+          if (activeTab === 'lab') { renderLabScope(); renderLabPhysics(); }
+          if (activeTab === 'monochord') { renderMonoApparatus(); renderMonoScope(); }
+          if (activeTab === 'mic') { renderMicScope(); }
+          if (activeTab === 'quiz') { renderQuizScope(); }
+        });
+      }
+
+      /* =========================================================================
+       * 10. メインアニメーションループ（60fps）
+       * ========================================================================= */
+      let lastTime = 0;
+      function animateLoop(timestamp) {
+        const dt = lastTime ? Math.min(0.05, (timestamp - lastTime) / 1000) : 0.016;
+        lastTime = timestamp;
+
+        if (activeTab === 'lab') {
+          if (!LabState.isFrozen) {
+            LabState.animPhase += dt * 2.4;
+          }
+          renderLabScope();
+          renderLabPhysics();
+        } else if (activeTab === 'monochord') {
+          if (MonoState.vibrationEnergy > 0.005) {
+            MonoState.vibPhase += dt * 4.0;
+            MonoState.vibrationEnergy *= Math.pow(0.18, dt); // 自然減衰
+          } else {
+            MonoState.vibrationEnergy = 0;
+          }
+          renderMonoApparatus();
+          renderMonoScope();
+        } else if (activeTab === 'mic') {
+          renderMicScope();
+        }
+
+        requestAnimationFrame(animateLoop);
+      }
+
+      /* =========================================================================
+       * 11. 初期化（window.onload で確実に起動）
+       * ========================================================================= */
+      window.onload = function () {
+        setupEventListeners();
+        updateLabMetricsUI();
+        updateMonoLabels();
+        renderMonoLogs();
+        initFlashcards();
+        loadQuizQuestion(0);
+        requestAnimationFrame(animateLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
